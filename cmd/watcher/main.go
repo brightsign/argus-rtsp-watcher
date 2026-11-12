@@ -59,6 +59,13 @@ const (
 	// configServerID is the on-player dashboard. A global restart leaves it
 	// running so the page that requested the restart still gets its response.
 	configServerID = "config-server"
+
+	// nightlightsID is the supervised argus-mqtt-nightlights consumer: it reads
+	// the same config.json and drives a Kauf/ESPHome bulb per stream whose
+	// nightlight block is enabled. Included only when at least one stream enables
+	// it; a global restart restarts it so edits apply.
+	nightlightsID     = "nightlights"
+	nightlightsBinary = "nightlights"
 )
 
 func main() {
@@ -74,7 +81,15 @@ func main() {
 	extDir = filepath.Dir(extDir)
 
 	pkgDefault := filepath.Join(extDir, "config.json")
-	cfgPath, err := config.Discover(config.ConfigSearchPaths(pkgDefault))
+	// Bounded wait for an SD/SSD override before accepting the packaged default:
+	// at boot the removable card may not be mounted for the first seconds, and a
+	// plain first-found Discover would otherwise race the mount and load the stale
+	// baked-in config (the "no feeds after reboot" failure).
+	searchPaths := config.ConfigSearchPaths(pkgDefault)
+	if !config.Discoverable(searchPaths[:len(searchPaths)-1]) {
+		log.Printf("config: no SD/SSD override present yet; waiting up to %s for the card to mount", config.DefaultConfigWaitTimeout)
+	}
+	cfgPath, err := config.DiscoverWait(searchPaths, config.DefaultConfigWaitTimeout, config.DefaultConfigWaitPoll, time.Now, time.Sleep)
 	if err != nil {
 		log.Fatalf("config discovery: %v", err)
 	}
@@ -303,7 +318,40 @@ func buildSpecs(w config.Watcher, opts configgen.Options, engineBin, extDir, cfg
 			"--watcher-pid", strconv.Itoa(os.Getpid())},
 		Fingerprint: hex.EncodeToString(cfgSum[:]),
 	})
+
+	if spec, ok := nightlightsSpec(w, extDir, cfgPath); ok {
+		specs = append(specs, spec)
+	}
 	return specs, nil
+}
+
+// nightlightsSpec returns a supervised argus-mqtt-nightlights process when at
+// least one stream enables its nightlight block. It reads the SAME config.json
+// the watcher discovered (the resolved cfgPath), so the dashboard is the single
+// place to configure per-feed bulb control. Like config-server, its Fingerprint
+// is only bin+config-path, so reconciling streams never needlessly restarts it;
+// the dashboard's "Restart services" (which force-restarts every child but
+// config-server) is what applies a nightlight edit. Omitted entirely when no
+// stream enables it, so the process never runs with nothing to do.
+func nightlightsSpec(w config.Watcher, extDir, cfgPath string) (supervisor.Spec, bool) {
+	enabled := false
+	for _, s := range w.Streams {
+		if s.Nightlight != nil && s.Nightlight.Enabled {
+			enabled = true
+			break
+		}
+	}
+	if !enabled {
+		return supervisor.Spec{}, false
+	}
+	sum := sha256.Sum256([]byte(nightlightsID + "|" + cfgPath))
+	return supervisor.Spec{
+		ID:          nightlightsID,
+		Bin:         filepath.Join(extDir, nightlightsBinary),
+		Args:        []string{"--config", cfgPath},
+		Env:         []string{"PATH=" + extDir + "/bin:/usr/bin:/bin"},
+		Fingerprint: hex.EncodeToString(sum[:]),
+	}, true
 }
 
 // mediamtxSpec returns a supervised MediaMTX process spec when config.json

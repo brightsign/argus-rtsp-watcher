@@ -39,6 +39,9 @@ WATCHER_BIN="${WATCHER_BIN:-${REPO_ROOT}/build/watcher}"
 ENGINE_BIN="${ENGINE_BIN:-${REPO_ROOT}/build/rk3588/argus-engine}"
 IMAGE_SERVER_BIN="${IMAGE_SERVER_BIN:-${REPO_ROOT}/build/image-stream-server}"
 CONFIG_SERVER_BIN="${CONFIG_SERVER_BIN:-${REPO_ROOT}/build/config-server}"
+# Optional sibling consumer: argus-mqtt-nightlights (person-triggered bulb control),
+# built arm64 by 'make build-nightlights'. Staged next to the watcher when present.
+NIGHTLIGHTS_BIN="${NIGHTLIGHTS_BIN:-${REPO_ROOT}/../argus-mqtt-nightlights/bin/nightlights-arm64}"
 # Runtime assets produced on demand (no sibling argus tree): mosquitto broker +
 # client tools, the harvested runtime lib/ tree, and the per-SoC compiled models.
 MOSQUITTO_DIR="${MOSQUITTO_DIR:-${REPO_ROOT}/build/mosquitto}"
@@ -146,6 +149,15 @@ for soc in ${SOC_LIST}; do
     # binary with its web page embedded; the watcher supervises it. Same binary in
     # every SoC dir, like image-stream-server; main.go joins extDir with "config-server".
     install -m 0755 "${CONFIG_SERVER_BIN}" "${soc_dir}/config-server"
+    # argus-mqtt-nightlights: the person-triggered Kauf/ESPHome bulb consumer
+    # (sibling repo). SoC-independent arm64 Go binary; the watcher supervises it
+    # when a stream's nightlight block is enabled. Optional: staged only when
+    # built, so the watcher still packages without the sibling repo present.
+    if [ -f "${NIGHTLIGHTS_BIN}" ]; then
+        install -m 0755 "${NIGHTLIGHTS_BIN}" "${soc_dir}/nightlights"
+    else
+        echo "  note: ${NIGHTLIGHTS_BIN} not found; nightlights bulb control will NOT be in this build (run 'make build-nightlights')" >&2
+    fi
     # Optional MediaMTX proxy + its default config. SoC-independent arm64 binary,
     # staged into every SoC dir like image-stream-server. The watcher runs it only
     # when config.json opts in (mediamtx.enabled); cmd/watcher/main.go joins extDir

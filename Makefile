@@ -7,6 +7,11 @@ ENGINE_TEST_BUILD_DIR := build/host-tests
 ENGINE_TEST_BIN := $(ENGINE_TEST_BUILD_DIR)/tests/run_engine_tests
 IMAGE_SERVER_BIN := build/image-stream-server
 CONFIG_SERVER_BIN := build/config-server
+# Sibling consumer: argus-mqtt-nightlights (person-triggered Kauf/ESPHome bulb
+# control). Built arm64 via its own Makefile and staged into the extension by
+# scripts/build.sh. Optional: packaging proceeds without it if the sibling is absent.
+NIGHTLIGHTS_DIR ?= ../argus-mqtt-nightlights
+NIGHTLIGHTS_BIN := $(NIGHTLIGHTS_DIR)/bin/nightlights-arm64
 MOSQUITTO_DIR := build/mosquitto
 LIBS_DIR := build/libs
 MEDIAMTX_DIR := build/mediamtx
@@ -79,6 +84,14 @@ build-watcher:       ## Cross-compile the Go watcher for arm64
 build-config-server: ## Cross-compile the on-player zone dashboard (config-server, :20300) for arm64
 	GOOS=linux GOARCH=arm64 $(GO) build -o $(CONFIG_SERVER_BIN) ./cmd/config-server
 
+build-nightlights:   ## Cross-compile the sibling argus-mqtt-nightlights consumer for arm64 (optional; skipped if the sibling repo is absent)
+	@if [ -d "$(NIGHTLIGHTS_DIR)" ]; then \
+		echo "building nightlights (arm64) in $(NIGHTLIGHTS_DIR)"; \
+		$(MAKE) -C $(NIGHTLIGHTS_DIR) build-arm64; \
+	else \
+		echo "note: $(NIGHTLIGHTS_DIR) not present; nightlights bulb control will not be packaged"; \
+	fi
+
 build-image-server:  ## Build the image-stream-server (MJPEG preview) from its upstream repo (needs git + go + network)
 	bash scripts/build-image-server.sh $(CURDIR)/$(IMAGE_SERVER_BIN)
 
@@ -116,9 +129,10 @@ build-engine-tests: prep ## Build the C++ engine unit tests for the host (native
 run-engine-tests: build-engine-tests ## Build and run the C++ engine unit tests
 	$(ENGINE_TEST_BIN)
 
-package: build-watcher build-engine build-image-server test-image-server build-config-server build-mosquitto build-libs build-models build-mediamtx ## Assemble staging/<SOC> for rk3588/rk3576/rk3568 and produce the dev + LVM extension zips
+package: build-watcher build-engine build-image-server test-image-server build-config-server build-nightlights build-mosquitto build-libs build-models build-mediamtx ## Assemble staging/<SOC> for rk3588/rk3576/rk3568 and produce the dev + LVM extension zips
 	SOC_LIST="$(SOC_LIST)" STAGING_DIR="$(STAGING_DIR)" \
 		WATCHER_BIN="$(CURDIR)/$(WATCHER_BIN)" ENGINE_BIN="$(CURDIR)/$(ENGINE_BIN)" \
+		NIGHTLIGHTS_BIN="$(CURDIR)/$(NIGHTLIGHTS_BIN)" \
 		IMAGE_SERVER_BIN="$(CURDIR)/$(IMAGE_SERVER_BIN)" CONFIG_SERVER_BIN="$(CURDIR)/$(CONFIG_SERVER_BIN)" MEDIAMTX_DIR="$(CURDIR)/$(MEDIAMTX_DIR)" \
 		MOSQUITTO_DIR="$(CURDIR)/$(MOSQUITTO_DIR)" LIBS_DIR="$(CURDIR)/$(LIBS_DIR)" MODELS_DIR="$(MODELS_DIR)" \
 		EXT_NAME="$(EXT_NAME)" DEV_ZIP="$(DEV_ZIP)" EXT_ZIP="$(EXT_ZIP)" \
@@ -171,4 +185,4 @@ cache-clean:         ## Remove the ENTIRE shared build cache (SDK + toolkit + mo
 	rm -rf "$(CACHE_DIR)"
 	@echo "Shared cache removed. The rknn_tk2 Docker image is left intact; remove it with: docker rmi rknn_tk2"
 
-.PHONY: help build prep copy cache-info cache-clean fetch-sdk build-watcher build-image-server test-image-server build-config-server build-mediamtx build-mosquitto build-libs build-models build-engine build-engine-tests run-engine-tests package test run-tests run-integration-tests clean
+.PHONY: help build prep copy cache-info cache-clean fetch-sdk build-watcher build-image-server test-image-server build-config-server build-nightlights build-mediamtx build-mosquitto build-libs build-models build-engine build-engine-tests run-engine-tests package test run-tests run-integration-tests clean

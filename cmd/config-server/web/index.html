@@ -125,7 +125,9 @@
   function zoneSig(s) {
     var lr = s.light && Array.isArray(s.light.region) ? s.light.region : null;
     var lt = s.light && s.light.region_threshold != null ? s.light.region_threshold : null;
-    return JSON.stringify([s.zone || null, s.zone_mode, s.zone_color, s.zone_thickness, s.zone_border_thickness, s.zone_window_minutes, s.confidence, s.detect_faces, lr, lt]);
+    var n = s.nightlight || null;
+    var nl = n ? [!!n.enabled, n.require_dark !== false, n.bulb_host || ""] : null;
+    return JSON.stringify([s.zone || null, s.zone_mode, s.zone_color, s.zone_thickness, s.zone_border_thickness, s.zone_window_minutes, s.confidence, s.detect_faces, lr, lt, nl]);
   }
   // globalSig is the dashboard-editable global state: log level ("" = absent) and
   // the global default confidence (null = absent).
@@ -220,6 +222,16 @@
       '<button class="clearregion">clear region</button>' +
       '<label class="winpick" title="The light region reads DARK when its average brightness level (0-100) is below this">' +
       'dark below <input type="number" min="0" max="100" step="1" class="lumthresh"></label>' +
+      '<span class="modesw" title="Turn a Kauf/ESPHome bulb on when a person is present in this feed ' +
+      '(the whole frame counts if no zone is drawn). The bulb turns off a few minutes after the last person leaves.">' +
+      'bulb <span class="lbl nloff">off</span>' +
+      '<span class="track nltrack"><span class="knob"></span></span>' +
+      '<span class="lbl nlon">on</span></span>' +
+      '<label class="nldarklbl" title="On only while this feed reports DARK (today\'s behavior). ' +
+      'Unchecked = on whenever a person is present, day or night.">' +
+      '<input type="checkbox" class="nldark"> only when dark</label>' +
+      '<label class="nlhostlbl" title="Bulb IP address or hostname. Several feeds may point at the same bulb.">' +
+      'bulb host <input type="text" class="nlhost" placeholder="192.168.2.50" size="15"></label>' +
       '<button class="primary savecard">Save</button>' +
       '<span class="cardstatus"></span></div>';
 
@@ -361,6 +373,49 @@
       ensureLight().region_threshold = (v >= 0 && v <= 100) ? v : 20;
       refreshDirty();
     });
+
+    // Nightlight: per-feed Kauf/ESPHome bulb control, consumed by the nightlights
+    // service. ensureNightlight creates the object lazily so the fields have
+    // somewhere to live; the enable toggle hides the detail fields when off.
+    function ensureNightlight() {
+      if (!cfg.streams[idx].nightlight || typeof cfg.streams[idx].nightlight !== "object") {
+        cfg.streams[idx].nightlight = {};
+      }
+      return cfg.streams[idx].nightlight;
+    }
+    var nlTrack = card.querySelector(".nltrack");
+    var lblNlOn = card.querySelector(".nlon");
+    var lblNlOff = card.querySelector(".nloff");
+    var nlDarkLbl = card.querySelector(".nldarklbl");
+    var nlHostLbl = card.querySelector(".nlhostlbl");
+    var nlDark = card.querySelector(".nldark");
+    var nlHost = card.querySelector(".nlhost");
+    function syncNightlight() {
+      var n = cfg.streams[idx].nightlight;
+      var on = !!(n && n.enabled);
+      nlTrack.classList.toggle("on", on);
+      lblNlOn.classList.toggle("on", on);
+      lblNlOff.classList.toggle("on", !on);
+      nlDarkLbl.style.display = on ? "" : "none";
+      nlHostLbl.style.display = on ? "" : "none";
+      nlDark.checked = !(n && n.require_dark === false); // default true
+      nlHost.value = (n && n.bulb_host) ? n.bulb_host : "";
+    }
+    nlTrack.addEventListener("click", function () {
+      var n = ensureNightlight();
+      n.enabled = !n.enabled;
+      syncNightlight();
+      refreshDirty();
+    });
+    nlDark.addEventListener("change", function () {
+      ensureNightlight().require_dark = nlDark.checked;
+      refreshDirty();
+    });
+    nlHost.addEventListener("input", function () {
+      ensureNightlight().bulb_host = nlHost.value.trim();
+      refreshDirty();
+    });
+    syncNightlight();
 
     var saveBtn = card.querySelector(".savecard");
     saveBtn.addEventListener("click", function () { putConfig(cardStatus, true); });

@@ -10,6 +10,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // DefaultTargetFPS caps per-stream capture when a stream omits target_fps.
@@ -217,6 +218,29 @@ type Stream struct {
 	ZoneBorderThickness int          `json:"zone_border_thickness"` // red alert-border width in px, 1..MaxZoneBorderThickness (default 20)
 	ZoneWindowMin       int          `json:"zone_window_minutes"`   // rolling window (min) for the on-frame detect counter (default 15)
 	Light               *LightConfig `json:"light"`                 // optional light/dark detection overrides (nil = all defaults)
+	Nightlight          *NightlightConfig `json:"nightlight"`       // optional person-triggered bulb control, consumed by argus-mqtt-nightlights (nil = disabled)
+}
+
+// NightlightConfig is per-stream person-triggered bulb control, consumed by the
+// argus-mqtt-nightlights service; the watcher engine ignores it. Presence of this
+// block with Enabled=true declares that this feed drives a Kauf/ESPHome bulb: on
+// when a person is present (in-zone if the stream has a zone, otherwise any person
+// in frame) and, when RequireDark is true, only while the scene light state is
+// DARK; off after a fixed no-person delay. The bulb's light entity is
+// auto-discovered over the ESPHome REST API, so only the host is required.
+type NightlightConfig struct {
+	Enabled     bool   `json:"enabled"`
+	RequireDark *bool  `json:"require_dark"` // nil defaults to true (turn on only when the scene is DARK)
+	BulbHost    string `json:"bulb_host"`    // bulb IP/hostname; required when Enabled
+	BulbEntity  string `json:"bulb_entity"`  // optional ESPHome light-entity override; empty = auto-discover over REST
+}
+
+// validateNightlight checks that an enabled block names a bulb host.
+func validateNightlight(streamID string, n *NightlightConfig) error {
+	if n.Enabled && strings.TrimSpace(n.BulbHost) == "" {
+		return fmt.Errorf("stream %q nightlight.bulb_host is required when nightlight.enabled is true", streamID)
+	}
+	return nil
 }
 
 // Mediamtx optionally runs a bundled MediaMTX instance alongside the engines,
@@ -298,6 +322,64 @@ func Discover(paths []string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("config.json not found in any of: %s", strings.Join(paths, ", "))
+}
+
+// Bounded wait defaults for DiscoverWait. At boot the SD/SSD card can be
+// unmounted for the first several seconds, so a plain Discover would race the
+// mount and fall through to the stale packaged default.
+const (
+	DefaultConfigWaitTimeout = 30 * time.Second
+	DefaultConfigWaitPoll    = 500 * time.Millisecond
+)
+
+// pathIsFile reports whether p exists and is a regular file (not a directory).
+func pathIsFile(p string) bool {
+	info, err := os.Stat(p)
+	return err == nil && !info.IsDir()
+}
+
+// Discoverable reports whether any of the given paths exists as a file. It lets
+// a caller tell, before a bounded DiscoverWait, whether an override is already
+// present (so it can log that it is about to wait).
+func Discoverable(paths []string) bool {
+	for _, p := range paths {
+		if pathIsFile(p) {
+			return true
+		}
+	}
+	return false
+}
+
+// DiscoverWait is Discover with a bounded wait for an operator override to
+// appear. The LAST element of paths is treated as the always-present packaged
+// default; every earlier element is an operator override on removable storage
+// (SD/SSD) that may not be mounted yet at boot. DiscoverWait polls the override
+// paths for up to timeout, returning the first that appears; if none appear
+// before the deadline it returns the packaged default (or, if even that is
+// absent, Discover's not-found error). now and sleep are injected so tests need
+// no real clock; production passes time.Now and time.Sleep.
+func DiscoverWait(paths []string, timeout, poll time.Duration, now func() time.Time, sleep func(time.Duration)) (string, error) {
+	if len(paths) == 0 {
+		return "", fmt.Errorf("no config search paths")
+	}
+	overrides := paths[:len(paths)-1]
+	packaged := paths[len(paths)-1]
+	start := now()
+	for {
+		for _, p := range overrides {
+			if pathIsFile(p) {
+				return p, nil
+			}
+		}
+		if now().Sub(start) >= timeout {
+			break
+		}
+		sleep(poll)
+	}
+	if pathIsFile(packaged) {
+		return packaged, nil
+	}
+	return Discover(paths)
 }
 
 // EngineTemplate returns the engine template to render per stream: the loaded
@@ -382,6 +464,12 @@ func Load(path string) (Watcher, error) {
 				c = *w.Confidence
 			}
 			w.Streams[i].Confidence = &c
+		}
+		// An omitted require_dark defaults to true: preserve today's behavior
+		// (the bulb lights only when the scene is DARK) unless explicitly disabled.
+		if w.Streams[i].Nightlight != nil && w.Streams[i].Nightlight.RequireDark == nil {
+			requireDark := true
+			w.Streams[i].Nightlight.RequireDark = &requireDark
 		}
 	}
 	if err := w.Validate(); err != nil {
@@ -476,6 +564,11 @@ func (w Watcher) Validate() error {
 		}
 		if s.Light != nil {
 			if err := validateLight(s.ID, s.Light); err != nil {
+				return err
+			}
+		}
+		if s.Nightlight != nil {
+			if err := validateNightlight(s.ID, s.Nightlight); err != nil {
 				return err
 			}
 		}
