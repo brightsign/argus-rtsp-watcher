@@ -1,6 +1,9 @@
 GO ?= go
 WATCHER_BIN := build/watcher
 TARGET_SOC ?= rk3588
+# Set DISABLE_RGA=ON to build a CPU-only color-convert engine (workaround for the
+# RK3588/5.10.198 RGA driver mm-refcount kernel panic; see engine/CMakeLists.txt).
+DISABLE_RGA ?= OFF
 ENGINE_BUILD_DIR := build/$(TARGET_SOC)
 ENGINE_BIN := $(ENGINE_BUILD_DIR)/argus-engine
 ENGINE_TEST_BUILD_DIR := build/host-tests
@@ -118,7 +121,7 @@ build-engine: prep fetch-sdk ## Cross-compile the C++ engine for TARGET_SOC (def
 	bash -c 'source $(SDK_ENV) && \
 		cmake -S $(CURDIR)/engine -B $(CURDIR)/$(ENGINE_BUILD_DIR) \
 			-DOECORE_TARGET_SYSROOT="$$OECORE_TARGET_SYSROOT" \
-			-DTARGET_SOC=$(TARGET_SOC) -DBUILD_TESTS=OFF && \
+			-DTARGET_SOC=$(TARGET_SOC) -DBUILD_TESTS=OFF -DDISABLE_RGA=$(DISABLE_RGA) && \
 		$(MAKE) -C $(CURDIR)/$(ENGINE_BUILD_DIR) -j$$(nproc)'
 
 build-engine-tests: prep ## Build the C++ engine unit tests for the host (native, not cross-compiled)

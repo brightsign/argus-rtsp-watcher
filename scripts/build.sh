@@ -242,7 +242,7 @@ cd /usr/local || fail "cannot cd /usr/local"
 echo "==> Unpacking /storage/sd/${ZIP_BASE}"
 unzip -o "/storage/sd/${ZIP_BASE}" || fail "unzip of ${ZIP_BASE} failed"
 echo "==> Running ext_${EXT_NAME}_install-lvm.sh"
-bash "./ext_${EXT_NAME}_install-lvm.sh" || fail "ext_${EXT_NAME}_install-lvm.sh failed"
+sh "./ext_${EXT_NAME}_install-lvm.sh" || fail "ext_${EXT_NAME}_install-lvm.sh failed"
 
 # Install succeeded: prune older extension zips, keeping the one we just installed.
 echo "==> Pruning old extension zips from /storage/sd (keeping ${ZIP_BASE})"

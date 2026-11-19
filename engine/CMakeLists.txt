@@ -192,6 +192,16 @@ else()
     message(STATUS "YOLOX ENABLED")
 endif()
 
+# OFF by default. Pass -DDISABLE_RGA=ON to build a CPU-only color-convert engine.
+# Workaround for the RK3588 / kernel 5.10.198 Rockchip RGA driver bug: a per-frame
+# RGA blit ioctl reaches rga_request_put_current_mm -> __mmdrop and panics the
+# player (see input_rtsp.cpp). The same workload is stable on RK3576 / 6.1.99.
+option(DISABLE_RGA "Disable Rockchip RGA offload; do color-convert on the CPU" OFF)
+if(DISABLE_RGA)
+    add_definitions(-DDISABLE_RGA=1)
+    message(STATUS "RGA DISABLED - CPU color-convert (RK3588 5.10.198 driver-bug workaround)")
+endif()
+
 add_executable(argus-engine
         src/main.cpp
         src/attention.cpp

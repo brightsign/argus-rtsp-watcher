@@ -542,6 +542,24 @@ public:
             out_h = H;
 
             bool ok = false;
+#ifdef DISABLE_RGA
+            // RK3588 / kernel 5.10.198 ships a Rockchip RGA driver with an mm
+            // reference-counting use-after-free: a per-frame blit ioctl reaches
+            // rga_request_put_current_mm -> __mmdrop and tears down the live
+            // engine's address space mid-syscall, panicking the whole player
+            // (verified: the panic call trace is rga_ioctl_blit ->
+            // rga_request_put_current_mm). The same workload runs for days on
+            // RK3576 / kernel 6.1.99, whose RGA driver is fixed. Until RK3588
+            // gets that kernel, do the NV12->BGR convert on the CPU so the engine
+            // never issues an RGA ioctl. (This is the only live RGA call in the
+            // engine; everything else on the active path is already CPU.)
+            {
+                cv::Mat nv12_mat(H + H/2, W, CV_8UC1, (void*)src_base);
+                cv::Mat bgr_full(H, W, CV_8UC3, rgb_out.data());
+                cv::cvtColor(nv12_mat, bgr_full, cv::COLOR_YUV2BGR_NV12);
+                ok = true;
+            }
+#else
             do {
                 // RGA: NV12 (W×H) -> BGR (W×H) directly (color convert only, no resize)
                 rga_buffer_t src_nv12 = wrapbuffer_virtualaddr((void*)src_base, W, H, RK_FORMAT_YCbCr_420_SP);
@@ -565,6 +583,7 @@ public:
                 cv::cvtColor(nv12_mat, bgr_full, cv::COLOR_YUV2BGR_NV12);
                 ok = true;
             } while(false);
+#endif
 
             record_convert_time(metrics::steady_now_ns() - convert_start_ns, W, H);
 

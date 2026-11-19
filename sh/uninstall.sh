@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/sh
 #
 # Robust uninstaller for the Argus RTSP Watcher BrightSign NPU extension.
 #
