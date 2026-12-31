@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <set>
+#include <string>
 #include <vector>
 
 namespace motion {
@@ -45,6 +46,12 @@ struct Snapshot {
   float survival_last{0.f};   // fraction of confirmed IDs seen again after the last move
   float survival_avg{0.f};
 };
+
+// The analytics message's "motion" object, e.g.
+// {"state":"idle","epoch":42,"applied_epoch":42,"moves":50,
+//  "id_survival_last":0.67,"id_survival_avg":0.81}
+// The id_survival_* keys appear once a survival figure exists.
+std::string snapshot_json(const Snapshot& s);
 
 class Gate {
  public:

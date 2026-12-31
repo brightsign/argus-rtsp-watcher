@@ -1,6 +1,7 @@
 #ifndef PIPELINE_TYPES_H
 #define PIPELINE_TYPES_H
 
+#include "orchestration/motion_gate.h"
 #include <cstdint>
 #include <vector>
 #include <string>
@@ -88,6 +89,8 @@ struct PipelineResult {
   int frame_height{0};      // V6.2: Frame height for normalized speed
   LightState light{};       // Latest light/dark measurement (valid when light_enabled)
   bool light_enabled{false}; // Publishers omit light fields when detection is off
+  bool motion_enabled{false};    // Camera-motion feedback active for this stream
+  motion::Snapshot motion{};     // Gate state + ID survival (valid when motion_enabled)
   
   // Ensure proper default construction/destruction
   PipelineResult() = default;

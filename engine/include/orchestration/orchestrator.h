@@ -23,6 +23,8 @@
 #include "orchestration/stall_watchdog.h"
 #include "tracking/tracker.h"
 #include "analysis/light_analyzer.h"
+#include "input/motion_input.h"
+#include "orchestration/motion_gate.h"
 
 // Optional: describe how to build the pipeline
 struct PipelineConfig {
@@ -36,6 +38,16 @@ struct PipelineConfig {
 
   zone::ZoneCfg zone;   // custom detection zone (normalized 0..1)
   LightCfg light;       // light/dark scene detection
+
+  // Camera-motion feedback from a PTZ controller (docs/DESIGN-motion-feedback.md)
+  struct MotionInputCfg {
+    bool enabled{false};
+    std::string topic;
+    std::string ack_topic;
+    int settle_ms{150};
+    int max_overrun_ms{2000};
+    float max_shift_frac{1.0f};
+  } motion_input;
 
   int heartbeat_timeout_ms{1500}; // if worker misses heartbeats -> restart
 
@@ -136,6 +148,13 @@ private:
 
   // Null when light detection is disabled; always null-check before use.
   std::unique_ptr<LightAnalyzer> light_analyzer_;
+
+  // Camera-motion feedback: input subscriber, gate, and the tracks held while
+  // the camera moves. Null when motion_input is disabled.
+  std::unique_ptr<motion::MotionInput> motion_input_;
+  std::unique_ptr<motion::Gate> motion_gate_;
+  std::vector<TrackedBox> motion_held_tracks_;
+  std::vector<motion::Event> motion_events_;
 
   // ---- Frame fan-out mailboxes (lock-free) ----
   FrameMailbox mb_face_;   // For RetinaFace worker

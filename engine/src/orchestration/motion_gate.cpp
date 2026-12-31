@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 
 namespace motion {
@@ -13,6 +14,21 @@ const char* gate_state_str(GateState s) noexcept {
     case GateState::Settling: return "settling";
   }
   return "idle";
+}
+
+std::string snapshot_json(const Snapshot& s) {
+  char buf[256];
+  int n = std::snprintf(buf, sizeof(buf),
+                        "{\"state\":\"%s\",\"epoch\":%u,\"applied_epoch\":%u,\"moves\":%llu",
+                        gate_state_str(s.state), s.epoch, s.applied_epoch,
+                        static_cast<unsigned long long>(s.moves));
+  if (s.has_survival && n > 0 && n < static_cast<int>(sizeof(buf))) {
+    n += std::snprintf(buf + n, sizeof(buf) - n, ",\"id_survival_last\":%.2f,\"id_survival_avg\":%.2f",
+                       s.survival_last, s.survival_avg);
+  }
+  std::string out(buf);
+  out += "}";
+  return out;
 }
 
 int64_t Gate::event_time(const Event& ev, int64_t now_ms) {

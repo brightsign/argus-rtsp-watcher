@@ -214,6 +214,8 @@ bool MqttPublisher::publish_result(const PipelineResult& r) noexcept {
     // on-change publish here; the mosquitto call happens after releasing m_.
     light_ = r.light;
     light_enabled_ = r.light_enabled;
+    motion_enabled_ = r.motion_enabled;
+    motion_ = r.motion;
     if (cfg_.light.enabled && cfg_.light.on_change) {
       const bool first = !last_light_valid_;
       if ((first && r.light.state != LightLevelState::Unknown) ||
@@ -327,7 +329,7 @@ std::string MqttPublisher::make_payload_locked() const {
   // V7.0: Full schema with metadata + employee scene counts
   char header[1280];
   std::snprintf(header, sizeof(header),
-    "{\"schema\":\"analytics/v7.1\","
+    "{\"schema\":\"%s\","
     "\"ts\":%.2f,\"device\":\"%s\",\"stream\":\"%s\","
     "%s,"
     "\"frame_w\":%d,\"frame_h\":%d,"
@@ -339,6 +341,8 @@ std::string MqttPublisher::make_payload_locked() const {
                "\"customer_count\":%d,\"unknown_uniform_count\":%d},"
     "\"roi\":{\"type\":\"border\",\"border_frac\":0.30,\"rect\":[%d,%d,%d,%d]},"
     "\"health\":{\"detector_fps\":%.1f,\"tracker_fps\":%.1f,\"queue_latency_ms\":%d,\"dropped_frames\":%d,\"last_model_reload_ts\":%.1f},",
+    // v7.2 adds the "motion" object; streams without it keep v7.1 unchanged.
+    motion_enabled_ ? "analytics/v7.2" : "analytics/v7.1",
     ts_s,
     cfg_.device_id.c_str(),
     cfg_.stream_id.c_str(),
@@ -363,6 +367,11 @@ std::string MqttPublisher::make_payload_locked() const {
   if (light_enabled_) {
     payload_buffer_ += "\"light\":";
     payload_buffer_ += light_scene_json(light_);
+    payload_buffer_ += ",";
+  }
+  if (motion_enabled_) {
+    payload_buffer_ += "\"motion\":";
+    payload_buffer_ += motion::snapshot_json(motion_);
     payload_buffer_ += ",";
   }
   payload_buffer_ += "\"tracks\":[";

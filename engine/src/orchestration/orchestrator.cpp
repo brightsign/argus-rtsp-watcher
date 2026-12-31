@@ -383,6 +383,41 @@ bool Orchestrator::build_pipeline() noexcept {
     light_analyzer_ = std::make_unique<LightAnalyzer>(cfg_.light);
   }
 
+  if (cfg_.motion_input.enabled) {
+    motion::InputCfg mic;
+    mic.client_id = (device_id_.empty() ? std::string("argus") : device_id_) + "-motion";
+    for (const auto& p : cfg_.publishers) {
+      if (p.kind == PublisherKind::Mqtt) {
+        mic.host = p.mqtt.host;
+        mic.port = p.mqtt.port;
+        if (!p.mqtt.client_id.empty()) mic.client_id = p.mqtt.client_id + "-motion";
+        break;
+      }
+    }
+    mic.topic = cfg_.motion_input.topic;
+    mic.ack_topic = cfg_.motion_input.ack_topic;
+    int fw = 0, fh = 0;
+    {
+      std::lock_guard<std::mutex> lk(fusion_.m);
+      fw = fusion_.frame_width;
+      fh = fusion_.frame_height;
+    }
+    motion::GateCfg gc;
+    gc.settle_ms = cfg_.motion_input.settle_ms;
+    gc.max_overrun_ms = cfg_.motion_input.max_overrun_ms;
+    gc.max_shift_px = cfg_.motion_input.max_shift_frac * static_cast<float>(std::max(fw, fh));
+    motion_gate_ = std::make_unique<motion::Gate>(gc);
+    motion_input_ = std::make_unique<motion::MotionInput>(mic);
+    if (!motion_input_->start()) {
+      LG_WARN("[orch] motion input failed to start; camera-motion feedback disabled\n");
+      motion_input_.reset();
+      motion_gate_.reset();
+    } else {
+      LG_INFO("[orch] camera-motion feedback on %s (settle %d ms, max shift %.0f px)\n",
+              mic.topic.c_str(), gc.settle_ms, gc.max_shift_px);
+    }
+  }
+
   // Create and start publishers from configuration
   if (!cfg_.publishers.empty()) {
     LG_INFO("[orch] Creating %zu publisher(s) from configuration\n", cfg_.publishers.size());
@@ -422,6 +457,10 @@ void Orchestrator::destroy_pipeline() noexcept {
     frame_writer_yolo_.reset();
   }
   light_analyzer_.reset();
+  if (motion_input_) motion_input_->stop();
+  motion_input_.reset();
+  motion_gate_.reset();
+  motion_held_tracks_.clear();
 
   // Stop and clear publishers
   for (auto& pub : publishers_) {
@@ -930,7 +969,65 @@ void Orchestrator::supervisor_loop() noexcept {
         
         // Update tracker with filtered detections
         const double ts_s = now * 1e-9;  // Convert nanoseconds to seconds
-        tracks = person_tracker_.update(nms_filtered, ts_s);
+
+        // Camera-motion feedback: hold the tracker while the camera moves and
+        // shift every track by the announced amount before the first frame
+        // captured after it settles (docs/DESIGN-motion-feedback.md 4.2).
+        bool motion_hold = false;
+        int64_t motion_wall_ms = 0;
+        if (motion_gate_) {
+          struct timespec wall{};
+          clock_gettime(CLOCK_REALTIME, &wall);
+          motion_wall_ms = static_cast<int64_t>(wall.tv_sec) * 1000LL + wall.tv_nsec / 1000000LL;
+          motion_events_.clear();
+          if (motion_input_) motion_input_->drain(motion_events_);
+          for (const auto& ev : motion_events_) motion_gate_->on_event(ev, motion_wall_ms);
+          const motion::Decision d =
+              motion_gate_->decide(result.det_capture_wall_ns / 1000000LL, motion_wall_ms);
+          int shifted = 0;
+          switch (d.kind) {
+            case motion::Decision::Hold:
+              motion_hold = true;
+              break;
+            case motion::Decision::ApplyThenFeed:
+              shifted = person_tracker_.apply_camera_motion(d.dx, d.dy, d.scale, d.paused_s, ts_s);
+              break;
+            case motion::Decision::ResetThenFeed:
+              person_tracker_.reset();
+              emit_cache_.last_nonempty.clear();
+              motion_held_tracks_.clear();
+              break;
+            case motion::Decision::Feed:
+              break;
+          }
+          for (auto& a : motion_gate_->take_acks()) {
+            if (a.result == motion::AckResult::Applied) a.tracks_shifted = shifted;
+            LG_INFO("[motion] epoch=%u %s shift=(%.1f,%.1f) scale=%.3f tracks=%d paused_ms=%lld dropped=%d %s",
+                    a.epoch, motion::ack_result_str(a.result), a.dx, a.dy, a.scale,
+                    a.tracks_shifted, static_cast<long long>(a.paused_ms), a.dropped_frames,
+                    a.reason.c_str());
+            if (motion_input_) motion_input_->publish_ack(a);
+          }
+        }
+
+        if (motion_hold) {
+          // Keep the pre-move tracks; faces seen by a moving camera do not
+          // belong to those boxes, so no gaze matching this tick.
+          tracks = motion_held_tracks_;
+          face_dets_snapshot.clear();
+          face_lms_snapshot.clear();
+        } else {
+          tracks = person_tracker_.update(nms_filtered, ts_s);
+          if (motion_gate_) motion_held_tracks_ = tracks;
+        }
+        if (motion_gate_) {
+          std::vector<int> confirmed;
+          confirmed.reserve(tracks.size());
+          for (const auto& t : tracks) confirmed.push_back(t.id);
+          motion_gate_->note_tracks(confirmed, motion_wall_ms);
+          result.motion_enabled = true;
+          result.motion = motion_gate_->snapshot();
+        }
         
         // Associate face detections with person tracks for gaze data
         // Use snapshot captured earlier to ensure consistency with global count

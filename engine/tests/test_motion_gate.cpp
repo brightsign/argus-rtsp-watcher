@@ -296,3 +296,25 @@ TEST(MotionGate, StateNames) {
   EXPECT_STREQ("moving", motion::gate_state_str(GateState::Moving));
   EXPECT_STREQ("settling", motion::gate_state_str(GateState::Settling));
 }
+
+TEST(MotionGate, SnapshotJsonWithoutSurvival) {
+  motion::Snapshot s;
+  s.state = GateState::Moving;
+  s.epoch = 3;
+  s.applied_epoch = 2;
+  s.moves = 2;
+  EXPECT_EQ(R"({"state":"moving","epoch":3,"applied_epoch":2,"moves":2})", motion::snapshot_json(s));
+}
+
+TEST(MotionGate, SnapshotJsonWithSurvival) {
+  motion::Snapshot s;
+  s.epoch = 42;
+  s.applied_epoch = 42;
+  s.moves = 50;
+  s.has_survival = true;
+  s.survival_last = 0.667f;
+  s.survival_avg = 0.81f;
+  EXPECT_EQ(
+      R"({"state":"idle","epoch":42,"applied_epoch":42,"moves":50,"id_survival_last":0.67,"id_survival_avg":0.81})",
+      motion::snapshot_json(s));
+}
