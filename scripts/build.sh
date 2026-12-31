@@ -42,6 +42,10 @@ CONFIG_SERVER_BIN="${CONFIG_SERVER_BIN:-${REPO_ROOT}/build/config-server}"
 # Optional sibling consumer: argus-mqtt-nightlights (person-triggered bulb control),
 # built arm64 by 'make build-nightlights'. Staged next to the watcher when present.
 NIGHTLIGHTS_BIN="${NIGHTLIGHTS_BIN:-${REPO_ROOT}/../argus-mqtt-nightlights/bin/nightlights-arm64}"
+# Watchful: the PTZ follow controller (built by 'make build-watchful') and its
+# bundled camera profiles. The watcher runs it when a stream enables ptz.
+WATCHFUL_BIN="${WATCHFUL_BIN:-${REPO_ROOT}/build/watchful}"
+WATCHFUL_PROFILES="${WATCHFUL_PROFILES:-${REPO_ROOT}/watchful/profiles}"
 # Runtime assets produced on demand (no sibling argus tree): mosquitto broker +
 # client tools, the harvested runtime lib/ tree, and the per-SoC compiled models.
 MOSQUITTO_DIR="${MOSQUITTO_DIR:-${REPO_ROOT}/build/mosquitto}"
@@ -108,6 +112,7 @@ require_file "${WATCHER_BIN}" "watcher binary (run 'make build-watcher')"
 require_file "${ENGINE_BIN}" "engine binary (run 'make build-engine')"
 require_file "${IMAGE_SERVER_BIN}" "image-stream-server binary (run 'make build-image-server')"
 require_file "${CONFIG_SERVER_BIN}" "config-server binary (run 'make build-config-server')"
+require_file "${WATCHFUL_BIN}" "watchful binary (run 'make build-watchful')"
 require_file "${MOSQUITTO_DIR}/mosquitto" "mosquitto broker (run 'make build-mosquitto')"
 require_file "${MEDIAMTX_DIR}/mediamtx" "mediamtx binary (run 'make build-mediamtx')"
 require_dir "${LIBS_DIR}" "harvested runtime libs (run 'make build-libs')"
@@ -149,6 +154,11 @@ for soc in ${SOC_LIST}; do
     # binary with its web page embedded; the watcher supervises it. Same binary in
     # every SoC dir, like image-stream-server; main.go joins extDir with "config-server".
     install -m 0755 "${CONFIG_SERVER_BIN}" "${soc_dir}/config-server"
+    # Watchful (PTZ follow controller) + camera profiles; main.go runs
+    # extDir/watchful with --profiles extDir/profiles.
+    install -m 0755 "${WATCHFUL_BIN}" "${soc_dir}/watchful"
+    mkdir -p "${soc_dir}/profiles"
+    install -m 0644 "${WATCHFUL_PROFILES}"/*.yaml "${soc_dir}/profiles/"
     # argus-mqtt-nightlights: the person-triggered Kauf/ESPHome bulb consumer
     # (sibling repo). SoC-independent arm64 Go binary; the watcher supervises it
     # when a stream's nightlight block is enabled. Optional: staged only when
