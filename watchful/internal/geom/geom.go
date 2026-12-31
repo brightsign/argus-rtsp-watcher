@@ -234,3 +234,66 @@ func FitOdd(samples []Sample, terms int) ([]float64, error) {
 	}
 	return []float64{(b1*s33 - b3*s13) / det, (s11*b3 - s13*b1) / det}, nil
 }
+
+// OffsetSample is a calibration observation where the target's bearing is
+// unknown but fixed: the camera was at Pose degrees on this axis and the
+// target appeared at image coordinate U.
+type OffsetSample struct{ Pose, U float64 }
+
+// FitWithOffset fits a(u) = c1*u + c3*u^3 together with the target's fixed
+// bearing theta, from a(u_i) = theta - pose_i. Returns [c1, c3] and theta.
+func FitWithOffset(samples []OffsetSample) ([]float64, float64, error) {
+	if len(samples) < 4 {
+		return nil, 0, errors.New("need at least four samples")
+	}
+	// Unknowns x = (c1, c3, theta); rows [u, u^3, -1] . x = -pose.
+	var ata [3][3]float64
+	var atb [3]float64
+	for _, s := range samples {
+		row := [3]float64{s.U, s.U * s.U * s.U, -1}
+		for i := 0; i < 3; i++ {
+			for j := 0; j < 3; j++ {
+				ata[i][j] += row[i] * row[j]
+			}
+			atb[i] += row[i] * -s.Pose
+		}
+	}
+	x, ok := solve3(ata, atb)
+	if !ok {
+		return nil, 0, errors.New("degenerate samples: spread the target across the frame")
+	}
+	return []float64{x[0], x[1]}, x[2], nil
+}
+
+func solve3(a [3][3]float64, b [3]float64) ([3]float64, bool) {
+	// Gaussian elimination with partial pivoting.
+	for c := 0; c < 3; c++ {
+		p := c
+		for r := c + 1; r < 3; r++ {
+			if math.Abs(a[r][c]) > math.Abs(a[p][c]) {
+				p = r
+			}
+		}
+		if math.Abs(a[p][c]) < 1e-12 {
+			return [3]float64{}, false
+		}
+		a[c], a[p] = a[p], a[c]
+		b[c], b[p] = b[p], b[c]
+		for r := c + 1; r < 3; r++ {
+			f := a[r][c] / a[c][c]
+			for k := c; k < 3; k++ {
+				a[r][k] -= f * a[c][k]
+			}
+			b[r] -= f * b[c]
+		}
+	}
+	var x [3]float64
+	for r := 2; r >= 0; r-- {
+		s := b[r]
+		for k := r + 1; k < 3; k++ {
+			s -= a[r][k] * x[k]
+		}
+		x[r] = s / a[r][r]
+	}
+	return x, true
+}

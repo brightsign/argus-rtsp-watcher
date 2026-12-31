@@ -117,3 +117,26 @@ func TestValidateRejectsBadLens(t *testing.T) {
 		}
 	}
 }
+
+func TestFitWithOffset(t *testing.T) {
+	want := []float64{43, 3.5}
+	theta := 27.0
+	var s []OffsetSample
+	for _, pose := range []float64{-10, 0, 8, 15, 22, 30, 38, 50, 60} {
+		a := theta - pose // angle from the optical axis
+		u := invPoly(want, a)
+		if math.Abs(u) <= 1 {
+			s = append(s, OffsetSample{Pose: pose, U: u})
+		}
+	}
+	got, th, err := FitWithOffset(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !near(got[0], want[0], 1e-6) || !near(got[1], want[1], 1e-6) || !near(th, theta, 1e-6) {
+		t.Fatalf("fit %v theta %v", got, th)
+	}
+	if _, _, err := FitWithOffset(s[:3]); err == nil {
+		t.Fatal("too few samples accepted")
+	}
+}
