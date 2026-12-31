@@ -1,0 +1,43 @@
+# Amcrest IP4M-1041B (4MP indoor pan/tilt, no zoom).
+# Measured 2026-12-30 against firmware 2.800.1ENN001.0.R (build 2024-10-29)
+# with gonvif and the slew probe; see docs/DESIGN-watchful.md section 2.2.
+# Re-measure with `watchful probe`, refit the lens with `watchful calibrate`.
+schema: watchful-profile/v1
+name: amcrest-ip4m-1041b
+model: Amcrest IP4M-1041B
+
+onvif:
+  profile_token: MediaProfile00000  # first media profile; empty = ask the camera
+  speed: 1.0                        # speed barely changes slew rate on this camera
+
+pan:
+  min: -1.0
+  max: 1.0
+  deg_per_unit: 178     # -1..1 covers ~355 degrees; -1 and +1 are nearly the same heading
+  ref: 0.0              # unit value whose heading is pan 0 in the world frame
+  slew_deg_per_s: 125
+  overhead_s: 0.3
+  # Any move whose path crosses this range goes the long way round (~2.5 s).
+  dead_zone: [-0.5, 0.0]
+  dead_zone_penalty_s: 2.0
+
+tilt:
+  min: 0.0              # 0 looks at the ceiling
+  max: 1.0
+  level: 0.9            # unit value that looks level
+  deg_per_unit: 100     # 0.9 units from level to straight up
+  s_per_unit: 0.40
+  overhead_s: 0.4
+
+behaviour:
+  absolute_move_blocks: true        # AbsoluteMove returns when the move is done
+  status_blocks_during_move: true   # GetStatus is held until a move finishes
+  min_speed: 0.2                    # speed 0.1 is silently ignored
+
+home: {pan: -0.779, tilt: 0.904}
+
+lens:
+  # 2.8 mm lens, 16:9. Linear-in-angle first guess; `watchful calibrate`
+  # replaces x and y with a fitted polynomial.
+  hfov_deg: 90
+  vfov_deg: 50
