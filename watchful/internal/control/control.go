@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math"
 	"time"
 
 	"watchful/internal/attend"
@@ -86,9 +87,6 @@ func New(cfg Config) (*Controller, error) {
 	}
 	if err := c.SetPolicy(cfg.Policy); err != nil {
 		return nil, err
-	}
-	for _, d := range c.patrol.Dropped {
-		c.log.Warn("search preset dropped", "why", d)
 	}
 	return c, nil
 }
@@ -191,6 +189,10 @@ func (c *Controller) Tick(ctx context.Context) error {
 	case attend.Patrol:
 		stop, ok := c.patrol.Next(now)
 		if !ok {
+			return nil
+		}
+		if cur := c.pose(); math.Abs(cur.Pan-stop.Pose.Pan) < 0.004 && math.Abs(cur.Tilt-stop.Pose.Tilt) < 0.004 {
+			c.patrol.Arrived(now) // already there
 			return nil
 		}
 		c.log.Info("patrol move", "stop", stop.Name, "to_pan", stop.Pose.Pan, "to_tilt", stop.Pose.Tilt)

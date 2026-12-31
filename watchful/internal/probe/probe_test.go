@@ -40,8 +40,8 @@ func TestProbeRecoversProfile(t *testing.T) {
 	if !near(r.TiltSPerUnit, prof.Tilt.SPerUnit) || !near(r.TiltOverheadS, prof.Tilt.OverheadS) {
 		t.Fatalf("tilt fit %.3f s/unit + %.3f s", r.TiltSPerUnit, r.TiltOverheadS)
 	}
-	if !r.DeadZoneTested || !near(r.DeadZonePenaltyS, prof.Pan.DeadZonePenaltyS) {
-		t.Fatalf("dead zone penalty %.3f", r.DeadZonePenaltyS)
+	if !r.SeamTested || !near(r.SeamHopS, r.SeamHopPredictedS) || r.SeamHopS < 2.5 {
+		t.Fatalf("seam hop %.3fs, predicted %.3fs", r.SeamHopS, r.SeamHopPredictedS)
 	}
 	if cam.Pose() != prof.Home {
 		t.Fatalf("camera not returned to its start: %+v", cam.Pose())

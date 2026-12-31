@@ -98,7 +98,7 @@ func (r *rig) keyOf(p *Person) uint64 {
 var home = geom.Angle{Pan: -138.7, Tilt: -0.4}
 
 func TestFollowsOneWalker(t *testing.T) {
-	// Walks 75 degrees in 25 s, staying clear of the pan dead zone (-89..0).
+	// Walks 75 degrees in 25 s, staying clear of the pan seam at 0.
 	walker := &Person{ID: 1, Start: home.Add(geom.Angle{Pan: -30, Tilt: 6}), Vel: geom.Angle{Pan: 3}}
 	r := newRig(t, true, nil, walker)
 	inBand, tracked := 0, 0
@@ -164,7 +164,7 @@ func TestPolicyChoiceAmongThree(t *testing.T) {
 }
 
 func TestReleasedWhenWalkerLeavesThenPatrols(t *testing.T) {
-	walker := &Person{ID: 1, Start: home.Add(geom.Angle{Pan: -10, Tilt: 6}), Leave: 8 * time.Second}
+	walker := &Person{ID: 1, Start: home.Add(geom.Angle{Pan: -30, Tilt: 6}), Leave: 8 * time.Second}
 	r := newRig(t, true, nil, walker)
 	var releasedAt time.Duration
 	r.run(15*time.Second, func(now time.Time) {
@@ -176,13 +176,15 @@ func TestReleasedWhenWalkerLeavesThenPatrols(t *testing.T) {
 	if releasedAt == 0 {
 		t.Fatal("never released")
 	}
+	if len(r.cam.Moves()) < 2 {
+		t.Fatalf("expected a framing move and a return to patrol, moves %v", r.cam.Moves())
+	}
 	// lost_grace 3 s after the last frame showing them (~7.7 s captured).
 	if releasedAt < 10*time.Second || releasedAt > 12*time.Second {
 		t.Fatalf("released at %v, want ~lost_grace after leaving", releasedAt)
 	}
-	moves := r.cam.Moves()
-	if last := moves[len(moves)-1]; last != r.prof.Home {
-		t.Fatalf("camera did not return to patrol (home): last move %v", last)
+	if pose := r.cam.Pose(); pose != r.prof.Home {
+		t.Fatalf("camera did not return to its patrol (home): at %v", pose)
 	}
 }
 

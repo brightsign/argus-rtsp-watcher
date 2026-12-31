@@ -82,10 +82,9 @@ type Preset struct {
 }
 
 type Search struct {
-	Mode          string   `yaml:"mode"` // "patrol" or "home"
-	Hold          Duration `yaml:"hold"`
-	Presets       []Preset `yaml:"presets"`
-	AllowDeadZone bool     `yaml:"allow_dead_zone"`
+	Mode    string   `yaml:"mode"` // "patrol" or "home"
+	Hold    Duration `yaml:"hold"`
+	Presets []Preset `yaml:"presets"`
 }
 
 // Policy is a complete, validated watchful/v1 policy.

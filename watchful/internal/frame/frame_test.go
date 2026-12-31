@@ -98,20 +98,32 @@ func TestClampAtLimits(t *testing.T) {
 	}
 }
 
-func TestDeadZoneNotChasedWhileInView(t *testing.T) {
+func TestSeamNotCrossedWhileInView(t *testing.T) {
 	f := framer(t)
 	f.Pol.Latency = 0
-	cur := ptz.Pose{Pan: -0.55, Tilt: 0.9} // just past the dead zone edge
-	// Person a little to the right: centring them means crossing into -0.5..0.
+	cur := ptz.Pose{Pan: -0.04, Tilt: 0.9} // just short of the seam at 0
+	// Person a little to the right: centring them means crossing the seam,
+	// which goes the long way round (~3 s).
 	at := f.Lens.ToWorld(f.Prof.ToAngle(cur), 0.4, -1.0/3)
 	p := f.Decide(t0, seen(f, at, cur, geom.Angle{}), cur)
-	if p.Move || !strings.Contains(p.Reason, "dead zone") {
+	if p.Move || !strings.Contains(p.Reason, "long way") {
 		t.Fatalf("%+v", p)
 	}
-	// About to leave the frame: worth the long way round.
+	// About to leave the frame: worth the trip.
 	at = f.Lens.ToWorld(f.Prof.ToAngle(cur), 0.85, -1.0/3)
 	if p := f.Decide(t0, seen(f, at, cur, geom.Angle{}), cur); !p.Move {
 		t.Fatalf("target at the edge not followed: %+v", p)
+	}
+}
+
+func TestFollowsAcrossTheWrap(t *testing.T) {
+	f := framer(t)
+	f.Pol.Latency = 0
+	cur := ptz.Pose{Pan: 0.97, Tilt: 0.9} // near +1, which neighbours -1
+	at := f.Lens.ToWorld(f.Prof.ToAngle(cur), 0.7, -1.0/3)
+	p := f.Decide(t0, seen(f, at, cur, geom.Angle{}), cur)
+	if !p.Move || p.To.Pan > -0.8 || p.Expect > time.Second {
+		t.Fatalf("should hop through +/-1 cheaply: %+v", p)
 	}
 }
 
@@ -122,9 +134,9 @@ func TestCost(t *testing.T) {
 	if c := f.Cost(centred, cur); c != 0 {
 		t.Fatalf("centred cost = %v", c)
 	}
-	far := seen(f, geom.Angle{Pan: -80, Tilt: 0}, cur, geom.Angle{})
+	far := seen(f, geom.Angle{Pan: -30, Tilt: 0}, cur, geom.Angle{})
 	if c := f.Cost(far, cur); c < 2*time.Second {
-		t.Fatalf("cost across the dead zone = %v", c)
+		t.Fatalf("cost across the seam = %v", c)
 	}
 }
 

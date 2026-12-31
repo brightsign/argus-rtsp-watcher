@@ -1,6 +1,6 @@
 # Amcrest IP4M-1041B (4MP indoor pan/tilt, no zoom).
-# Measured 2026-12-30 against firmware 2.800.1ENN001.0.R (build 2024-10-29)
-# with gonvif and the slew probe; see docs/DESIGN-watchful.md section 2.2.
+# Measured 2026-12-30/31 against firmware 2.800.1ENN001.0.R (build 2024-10-29)
+# with gonvif, the slew probe and `watchful probe`; see docs/DESIGN-watchful.md 2.2.
 # Re-measure with `watchful probe`, refit the lens with `watchful calibrate`.
 schema: watchful-profile/v1
 name: amcrest-ip4m-1041b
@@ -15,19 +15,20 @@ pan:
   max: 1.0
   deg_per_unit: 178     # -1..1 covers ~355 degrees; -1 and +1 are nearly the same heading
   ref: 0.0              # unit value whose heading is pan 0 in the world frame
-  slew_deg_per_s: 125
-  overhead_s: 0.3
-  # Any move whose path crosses this range goes the long way round (~2.5 s).
-  dead_zone: [-0.5, 0.0]
-  dead_zone_penalty_s: 2.0
+  slew_deg_per_s: 118
+  overhead_s: 0.24
+  # The mechanical stop. Travel is continuous through +/-1 but never through
+  # this value: -0.9 -> +0.9 is a 0.2-unit hop, -0.05 -> +0.05 goes the long
+  # way round (1.9 units, ~3.1 s).
+  seam: 0.0
 
 tilt:
   min: 0.0              # 0 looks at the ceiling
   max: 1.0
   level: 0.9            # unit value that looks level
   deg_per_unit: 100     # 0.9 units from level to straight up
-  s_per_unit: 0.40
-  overhead_s: 0.4
+  s_per_unit: 0.445
+  overhead_s: 0.33
 
 behaviour:
   absolute_move_blocks: true        # AbsoluteMove returns when the move is done

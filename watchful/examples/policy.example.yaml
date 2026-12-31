@@ -1,0 +1,49 @@
+# Watchful policy (watchful/v1). Every key is optional except schema; left-out
+# keys keep the built-in defaults shown here. Check a policy with:
+#   watchful validate-policy policy.yaml [--replay capture.txt]
+schema: watchful/v1
+
+selector:
+  # Optional filter, evaluated per person before scoring. Variables:
+  # in_zone has_zone confidence gaze gaze_time dwell near height speed
+  # entering exiting attended people argus_id current (durations in seconds).
+  filter: "confidence > 0.6"
+  weights:            # each feature is normalised to 0..1 before weighting
+    gaze: 3.0         # looking at the display now
+    gaze_time: 1.0    # has looked for a while (10 s = 1)
+    dwell: 1.0        # staying (30 s = 1)
+    in_zone: 0.0
+    near: 0.5         # big box = close (60% of frame height = 1)
+    central: 0.5      # cheap to reach (includes the dead-zone detour)
+    entering: 0.0
+    moving: 0.0
+    confidence: 0.5
+    novelty: 1.5      # not watched recently
+    stickiness: 2.0   # the current target
+  switch_margin: 0.25 # a challenger must win by this much
+  min_attend: 5s      # never switch sooner than this
+  cooldown: 30s       # after release, ignore that person for this long
+
+attention:
+  acquire_timeout: 4s
+  lost_grace: 3s      # unseen this long = gone
+  max_attend: 60s     # attention budget per person (0s = none)
+  idle_release: 20s   # stationary and not looking (0s = never)
+  exit_release: true  # release at once when argus says they exited
+  require_zone: false # release when they leave the stream's zone
+
+frame:
+  target: [0.5, 0.33]     # aim point: centre, a third of the way down
+  deadband: [0.12, 0.10]  # no move while the aim point is this close
+  latency: 400ms          # capture-to-command delay to lead by
+  edge_margin: 0.12       # go the long way round the pan seam only to save someone at the edge
+  min_interval: 300ms
+
+search:
+  mode: patrol            # or "home": park at the profile's home pose
+  hold: 5s
+  # Camera units (pan -1..1, tilt 0 = ceiling, ~0.9 = level on the Amcrest).
+  presets:
+    - {name: left,  pan: -0.95, tilt: 0.88}
+    - {name: home,  pan: -0.78, tilt: 0.90}
+    - {name: right, pan: -0.60, tilt: 0.90, hold: 8s}

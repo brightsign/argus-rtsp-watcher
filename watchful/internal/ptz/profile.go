@@ -35,14 +35,16 @@ type Profile struct {
 		Speed        float64 `yaml:"speed"`
 	} `yaml:"onvif"`
 	Pan struct {
-		Min              float64   `yaml:"min"`
-		Max              float64   `yaml:"max"`
-		DegPerUnit       float64   `yaml:"deg_per_unit"`
-		Ref              float64   `yaml:"ref"`
-		SlewDegPerS      float64   `yaml:"slew_deg_per_s"`
-		OverheadS        float64   `yaml:"overhead_s"`
-		DeadZone         []float64 `yaml:"dead_zone"`
-		DeadZonePenaltyS float64   `yaml:"dead_zone_penalty_s"`
+		Min         float64 `yaml:"min"`
+		Max         float64 `yaml:"max"`
+		DegPerUnit  float64 `yaml:"deg_per_unit"`
+		Ref         float64 `yaml:"ref"`
+		SlewDegPerS float64 `yaml:"slew_deg_per_s"`
+		OverheadS   float64 `yaml:"overhead_s"`
+		// Seam is the mechanical stop: moves never pass it, so a move across
+		// it goes the long way round. Nil = no seam (travel is a plain line
+		// from Min to Max). With a seam, Min and Max are adjacent headings.
+		Seam *float64 `yaml:"seam"`
 	} `yaml:"pan"`
 	Tilt struct {
 		Min        float64 `yaml:"min"`
@@ -136,11 +138,11 @@ func (p *Profile) Validate() error {
 	if !(p.Pan.SlewDegPerS > 0) || !(p.Tilt.SPerUnit > 0) {
 		return bad("slew rates must be positive")
 	}
-	if p.Pan.OverheadS < 0 || p.Tilt.OverheadS < 0 || p.Pan.DeadZonePenaltyS < 0 {
+	if p.Pan.OverheadS < 0 || p.Tilt.OverheadS < 0 {
 		return bad("overheads must not be negative")
 	}
-	if n := len(p.Pan.DeadZone); n != 0 && (n != 2 || !(p.Pan.DeadZone[0] < p.Pan.DeadZone[1])) {
-		return bad("pan.dead_zone must be [low, high] with low < high")
+	if s := p.Pan.Seam; s != nil && (*s <= p.Pan.Min || *s >= p.Pan.Max) {
+		return bad("pan.seam must lie strictly inside pan min..max")
 	}
 	if p.Tilt.Level < p.Tilt.Min || p.Tilt.Level > p.Tilt.Max {
 		return bad("tilt.level must be within tilt min..max")
@@ -193,34 +195,43 @@ func (p *Profile) FromAngle(a geom.Angle) (q Pose, clamped bool) {
 	return q, math.Abs(q.Pan-raw.Pan) > eps || math.Abs(q.Tilt-raw.Tilt) > eps
 }
 
-// CrossesDeadZone reports whether moving between two poses passes through the
-// pan dead zone, where this camera takes the long way round.
-func (p *Profile) CrossesDeadZone(from, to Pose) bool {
-	if len(p.Pan.DeadZone) != 2 {
-		return false
+// PhysPan maps a pan value to its position along the camera's physical
+// travel, which runs from the seam, through Max = Min, back to the seam.
+// Distances along it are what the motor actually turns.
+func (p *Profile) PhysPan(pan float64) float64 {
+	if p.Pan.Seam == nil {
+		return pan
 	}
-	lo, hi := math.Min(from.Pan, to.Pan), math.Max(from.Pan, to.Pan)
-	return math.Max(lo, p.Pan.DeadZone[0]) < math.Min(hi, p.Pan.DeadZone[1])
+	s := *p.Pan.Seam
+	if pan >= s {
+		return pan - s
+	}
+	return pan - s + (p.Pan.Max - p.Pan.Min)
 }
 
-// InDeadZone reports whether a pan value lies strictly inside the dead zone.
-func (p *Profile) InDeadZone(q Pose) bool {
-	return len(p.Pan.DeadZone) == 2 && q.Pan > p.Pan.DeadZone[0] && q.Pan < p.Pan.DeadZone[1]
+// PanTravel is how far, in units, the motor turns between two pan values.
+func (p *Profile) PanTravel(from, to float64) float64 {
+	return math.Abs(p.PhysPan(to) - p.PhysPan(from))
+}
+
+// Detour reports whether a move goes the long way round: its travel exceeds
+// the angle between the two headings by more than 20 degrees, because the
+// short way passes the seam.
+func (p *Profile) Detour(from, to Pose) bool {
+	travel := p.PanTravel(from.Pan, to.Pan) * p.Pan.DegPerUnit
+	direct := math.Abs(geom.WrapDeg((to.Pan - from.Pan) * p.Pan.DegPerUnit))
+	return travel-direct > 20
 }
 
 // SlewTime predicts how long a move takes, end to end.
 func (p *Profile) SlewTime(from, to Pose) time.Duration {
 	const eps = 1e-4
 	var panS, tiltS float64
-	if d := math.Abs(to.Pan - from.Pan); d > eps {
+	if d := p.PanTravel(from.Pan, to.Pan); d > eps {
 		panS = p.Pan.OverheadS + d*p.Pan.DegPerUnit/p.Pan.SlewDegPerS
 	}
 	if d := math.Abs(to.Tilt - from.Tilt); d > eps {
 		tiltS = p.Tilt.OverheadS + d*p.Tilt.SPerUnit
 	}
-	s := math.Max(panS, tiltS)
-	if p.CrossesDeadZone(from, to) {
-		s += p.Pan.DeadZonePenaltyS
-	}
-	return time.Duration(s * float64(time.Second))
+	return time.Duration(math.Max(panS, tiltS) * float64(time.Second))
 }

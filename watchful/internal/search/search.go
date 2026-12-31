@@ -25,13 +25,11 @@ type Patrol struct {
 	dir     int
 	holdEnd time.Time
 	started bool
-	Dropped []string // presets left out of the route, with why
 }
 
-// NewPatrol builds the route. Stops are ordered by pan and visited back and
-// forth, which crosses the dead zone the fewest times. Unless the policy
-// allows it, presets on the far side of (or inside) the dead zone from home
-// are dropped, so the patrol never crosses it.
+// NewPatrol builds the route. Stops are ordered along the camera's physical
+// pan travel and visited back and forth, so no leg ever goes the long way
+// round the pan seam.
 func NewPatrol(pol policy.Search, prof *ptz.Profile) *Patrol {
 	p := &Patrol{dir: 1}
 	home := Stop{Name: "home", Pose: prof.Home, Hold: pol.Hold.D()}
@@ -39,19 +37,6 @@ func NewPatrol(pol policy.Search, prof *ptz.Profile) *Patrol {
 		p.route = []Stop{home}
 		return p
 	}
-	side := func(q ptz.Pose) int {
-		if len(prof.Pan.DeadZone) != 2 {
-			return 0
-		}
-		switch {
-		case q.Pan <= prof.Pan.DeadZone[0]:
-			return -1
-		case q.Pan >= prof.Pan.DeadZone[1]:
-			return 1
-		}
-		return 2 // inside
-	}
-	homeSide := side(prof.Home)
 	for i, pr := range pol.Presets {
 		hold := pol.Hold.D()
 		if pr.Hold != nil {
@@ -61,18 +46,11 @@ func NewPatrol(pol policy.Search, prof *ptz.Profile) *Patrol {
 		if name == "" {
 			name = fmt.Sprintf("preset%d", i+1)
 		}
-		pose := prof.Clamp(ptz.Pose{Pan: pr.Pan, Tilt: pr.Tilt})
-		if !pol.AllowDeadZone && homeSide != 2 && side(pose) != homeSide {
-			p.Dropped = append(p.Dropped, fmt.Sprintf("%s: across the pan dead zone from home", name))
-			continue
-		}
-		p.route = append(p.route, Stop{Name: name, Pose: pose, Hold: hold})
+		p.route = append(p.route, Stop{Name: name, Pose: prof.Clamp(ptz.Pose{Pan: pr.Pan, Tilt: pr.Tilt}), Hold: hold})
 	}
-	if len(p.route) == 0 {
-		p.route = []Stop{home}
-		return p
-	}
-	sort.SliceStable(p.route, func(i, j int) bool { return p.route[i].Pose.Pan < p.route[j].Pose.Pan })
+	sort.SliceStable(p.route, func(i, j int) bool {
+		return prof.PhysPan(p.route[i].Pose.Pan) < prof.PhysPan(p.route[j].Pose.Pan)
+	})
 	return p
 }
 

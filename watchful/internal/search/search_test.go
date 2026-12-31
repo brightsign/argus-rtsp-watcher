@@ -20,45 +20,36 @@ func prof(t *testing.T) *ptz.Profile {
 
 func dur(d time.Duration) *policy.Duration { v := policy.Duration(d); return &v }
 
-func TestRouteNeverCrossesDeadZone(t *testing.T) {
-	pr := prof(t) // home pan -0.779: the left side of the dead zone
+func TestRouteNeverGoesTheLongWay(t *testing.T) {
+	pr := prof(t)
 	pol := policy.Default().Search
 	pol.Presets = []policy.Preset{
-		{Name: "a", Pan: -0.6, Tilt: 0.9}, {Name: "far", Pan: 0.4, Tilt: 0.9},
-		{Name: "b", Pan: -0.95, Tilt: 0.85}, {Name: "inside", Pan: -0.2, Tilt: 0.9},
+		{Name: "a", Pan: -0.6, Tilt: 0.9}, {Name: "b", Pan: 0.4, Tilt: 0.9},
+		{Name: "c", Pan: -0.95, Tilt: 0.85}, {Name: "d", Pan: 0.9, Tilt: 0.9}, {Name: "e", Pan: -0.2, Tilt: 0.9},
 	}
 	p := NewPatrol(pol, pr)
-	r := p.Route()
-	if len(r) != 2 || r[0].Name != "b" || r[1].Name != "a" {
-		t.Fatalf("route = %+v", r)
+	var names []string
+	for _, s := range p.Route() {
+		names = append(names, s.Name)
 	}
-	if len(p.Dropped) != 2 || !strings.Contains(strings.Join(p.Dropped, ";"), "far") {
-		t.Fatalf("dropped = %v", p.Dropped)
+	// Physical order from the seam at 0: +0.4, +0.9, then through +/-1 to -0.95, -0.6, -0.2.
+	if got := strings.Join(names, ","); got != "b,d,c,a,e" {
+		t.Fatalf("route = %s", got)
 	}
-	// Walk the patrol a few cycles: no leg crosses the dead zone.
 	now := time.Unix(0, 0)
-	prev := pr.Home
-	for i := 0; i < 10; i++ {
+	prev := p.Route()[0].Pose
+	for i := 0; i < 20; i++ {
 		s, ok := p.Next(now)
 		if !ok {
 			now = now.Add(time.Second)
 			continue
 		}
-		if pr.CrossesDeadZone(prev, s.Pose) {
-			t.Fatalf("leg %v -> %v crosses the dead zone", prev, s.Pose)
+		if pr.Detour(prev, s.Pose) {
+			t.Fatalf("leg %v -> %v goes the long way round", prev, s.Pose)
 		}
 		prev = s.Pose
 		p.Arrived(now)
 		now = now.Add(6 * time.Second)
-	}
-}
-
-func TestAllowDeadZoneKeepsEverything(t *testing.T) {
-	pol := policy.Default().Search
-	pol.AllowDeadZone = true
-	pol.Presets = []policy.Preset{{Pan: 0.4, Tilt: 0.9}, {Pan: -0.6, Tilt: 0.9}}
-	if r := NewPatrol(pol, prof(t)).Route(); len(r) != 2 || r[0].Pose.Pan != -0.6 {
-		t.Fatalf("route = %+v", r)
 	}
 }
 

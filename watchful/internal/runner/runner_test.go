@@ -144,7 +144,14 @@ func TestRunAgainstBroker(t *testing.T) {
 	}()
 	defer close(stop)
 
-	waitFor(t, "a framing move", 8*time.Second, func() bool { return len(fake.Moves()) >= 1 })
+	waitFor(t, "a framing move", 8*time.Second, func() bool {
+		for _, m := range fake.Moves() {
+			if m.Pan > prof.Home.Pan {
+				return true
+			}
+		}
+		return false
+	})
 	waitFor(t, "motion start and end", 3*time.Second, func() bool { return len(col.get("bs/argus/ptz/motion")) >= 2 })
 	phases := []string{}
 	for _, b := range col.get("bs/argus/ptz/motion") {
@@ -155,7 +162,7 @@ func TestRunAgainstBroker(t *testing.T) {
 	if phases[0] != "start" || phases[1] != "end" {
 		t.Fatalf("motion phases = %v", phases)
 	}
-	// The camera turned right towards the person.
+	// The camera turned right towards the person (and only towards them).
 	if mv := fake.Moves()[0]; mv.Pan <= prof.Home.Pan {
 		t.Fatalf("first move %+v did not pan right from home %+v", mv, prof.Home)
 	}

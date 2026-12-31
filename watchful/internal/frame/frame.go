@@ -1,5 +1,5 @@
 // Package frame keeps the watched person framed: deadband, lead by velocity
-// and latency, clamp to the camera, and avoid needless dead-zone crossings
+// and latency, clamp to the camera, and avoid needless trips the long way round
 // (DESIGN-watchful 8).
 package frame
 
@@ -108,8 +108,8 @@ func (f *Framer) Decide(now time.Time, c *world.Candidate, cur ptz.Pose) Plan {
 		}
 		return Plan{Reason: "already aimed"}
 	}
-	if f.Prof.CrossesDeadZone(cur, to) && okNow && !f.nearEdge(imgNow) {
-		return Plan{Reason: fmt.Sprintf("move would cross the pan dead zone (%.1fs); target still in view", expect.Seconds())}
+	if f.Prof.Detour(cur, to) && okNow && !f.nearEdge(imgNow) {
+		return Plan{Reason: fmt.Sprintf("move would go the long way round the pan seam (%.1fs); target still in view", expect.Seconds())}
 	}
 	why := "target leaving the deadband"
 	if clamped {

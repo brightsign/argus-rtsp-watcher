@@ -55,7 +55,6 @@ func TestActorNeverOverlapsCalls(t *testing.T) {
 	p2.Pan.SlewDegPerS = 20000
 	p2.Pan.OverheadS = 0.002
 	p2.Tilt.OverheadS = 0.002
-	p2.Pan.DeadZonePenaltyS = 0
 	cam.prof = &p2
 	a := NewActor(cam, &p2, clock.Real{})
 	defer a.Close()

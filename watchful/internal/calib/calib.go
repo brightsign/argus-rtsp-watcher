@@ -31,7 +31,7 @@ type Mover interface {
 var Steps = []float64{-30, -20, -10, 0, 10, 20, 30}
 
 // Run steps pan, then tilt, around start and fits the lens. Steps that
-// lose the person or cross the dead zone are skipped.
+// lose the person or would go the long way round are skipped.
 func Run(ctx context.Context, mv Mover, observe Observe, prof *ptz.Profile, start ptz.Pose,
 	clk clock.Clock, settle time.Duration, log io.Writer) (geom.Lens, error) {
 
@@ -47,7 +47,7 @@ func Run(ctx context.Context, mv Mover, observe Observe, prof *ptz.Profile, star
 				a.Tilt += step / 2 // the vertical field of view is narrower
 			}
 			to, clamped := prof.FromAngle(a)
-			if clamped || prof.CrossesDeadZone(start, to) {
+			if clamped || prof.Detour(start, to) {
 				fmt.Fprintf(log, "%s %+5.1f deg: skipped (out of reach)\n", axis, step)
 				continue
 			}

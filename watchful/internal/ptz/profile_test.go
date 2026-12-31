@@ -30,7 +30,7 @@ func TestBundledProfileLoads(t *testing.T) {
 func TestProfileFromDirWinsOverBundled(t *testing.T) {
 	dir := t.TempDir()
 	data, _ := os.ReadFile("../../profiles/amcrest-ip4m-1041b.yaml")
-	data = []byte(strings.Replace(string(data), "slew_deg_per_s: 125", "slew_deg_per_s: 99", 1))
+	data = []byte(strings.Replace(string(data), "slew_deg_per_s: 118", "slew_deg_per_s: 99", 1))
 	if err := os.WriteFile(filepath.Join(dir, "amcrest-ip4m-1041b.yaml"), data, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -51,9 +51,9 @@ func TestProfileRejectsUnknownAndBadValues(t *testing.T) {
 	for name, mutate := range map[string]func(string) string{
 		"unknown key":    func(s string) string { return s + "\nbogus: 1\n" },
 		"schema":         func(s string) string { return strings.Replace(s, "watchful-profile/v1", "v0", 1) },
-		"dead zone":      func(s string) string { return strings.Replace(s, "[-0.5, 0.0]", "[0.0, -0.5]", 1) },
+		"seam at limit":  func(s string) string { return strings.Replace(s, "seam: 0.0", "seam: 1.0", 1) },
 		"home off range": func(s string) string { return strings.Replace(s, "tilt: 0.904}", "tilt: 1.5}", 1) },
-		"zero slew":      func(s string) string { return strings.Replace(s, "slew_deg_per_s: 125", "slew_deg_per_s: 0", 1) },
+		"zero slew":      func(s string) string { return strings.Replace(s, "slew_deg_per_s: 118", "slew_deg_per_s: 0", 1) },
 		"speed too low":  func(s string) string { return strings.Replace(s, "speed: 1.0 ", "speed: 0.1 ", 1) },
 	} {
 		if _, err := ParseProfile([]byte(mutate(string(good)))); err == nil {
@@ -68,23 +68,46 @@ func TestProfileRejectsUnknownAndBadValues(t *testing.T) {
 	}
 }
 
-func TestCrossesDeadZone(t *testing.T) {
+// Measured on the Amcrest 2026-12-31 (seconds per move, pan only).
+var measured = []struct{ from, to, secs float64 }{
+	{-0.60, -0.30, 0.73},
+	{-0.60, +0.05, 2.30},
+	{-0.30, +0.10, 2.70},
+	{-0.10, +0.20, 2.83},
+	{-0.90, +0.90, 0.56},
+	{+0.30, +0.70, 0.88},
+	{-0.05, +0.05, 3.11},
+}
+
+func TestSlewTimeMatchesMeasuredMoves(t *testing.T) {
+	p := amcrest(t)
+	for _, m := range measured {
+		got := p.SlewTime(Pose{m.from, 0.9}, Pose{m.to, 0.9}).Seconds()
+		if math.Abs(got-m.secs) > 0.15 {
+			t.Errorf("%+.2f -> %+.2f: predicted %.2fs, measured %.2fs", m.from, m.to, got, m.secs)
+		}
+	}
+}
+
+func TestPanTravelAndDetour(t *testing.T) {
 	p := amcrest(t)
 	cases := []struct {
-		from, to float64
-		want     bool
+		from, to, travel float64
+		detour           bool
 	}{
-		{-0.8, -0.6, false},
-		{-0.8, -0.4, true},
-		{-0.6, 0.3, true},
-		{0.1, 0.9, false},
-		{0.0, 0.5, false},   // starts on the boundary
-		{-0.5, -0.9, false}, // ends on the boundary
-		{-0.3, -0.2, true},  // inside it
+		{-0.9, 0.9, 0.2, false}, // through +/-1: neighbours
+		{-0.6, -0.3, 0.3, false},
+		{0.3, 0.7, 0.4, false},
+		{-0.05, 0.05, 1.9, true}, // across the seam at 0: the long way
+		{-0.6, 0.05, 1.35, true},
+		{0.0, 0.5, 0.5, false},
 	}
 	for _, c := range cases {
-		if got := p.CrossesDeadZone(Pose{Pan: c.from}, Pose{Pan: c.to}); got != c.want {
-			t.Errorf("%v -> %v: got %v, want %v", c.from, c.to, got, c.want)
+		if got := p.PanTravel(c.from, c.to); math.Abs(got-c.travel) > 1e-9 {
+			t.Errorf("travel %v -> %v = %v, want %v", c.from, c.to, got, c.travel)
+		}
+		if got := p.Detour(Pose{Pan: c.from}, Pose{Pan: c.to}); got != c.detour {
+			t.Errorf("detour %v -> %v = %v, want %v", c.from, c.to, got, c.detour)
 		}
 	}
 }
@@ -92,24 +115,11 @@ func TestCrossesDeadZone(t *testing.T) {
 func TestSlewTime(t *testing.T) {
 	p := amcrest(t)
 	near := func(d time.Duration, s float64) bool { return math.Abs(d.Seconds()-s) < 0.01 }
-	// Pan 0.5 unit = 89 deg at 125 deg/s + 0.3 s.
-	if d := p.SlewTime(Pose{0.2, 0.9}, Pose{0.7, 0.9}); !near(d, 0.3+89.0/125) {
-		t.Errorf("pan move = %v", d)
-	}
-	// Tilt 0.5 unit = 0.2 s + 0.4 s.
-	if d := p.SlewTime(Pose{0.2, 0.4}, Pose{0.2, 0.9}); !near(d, 0.6) {
+	if d := p.SlewTime(Pose{0.2, 0.4}, Pose{0.2, 0.9}); !near(d, 0.33+0.5*0.445) {
 		t.Errorf("tilt move = %v", d)
-	}
-	// Both axes move at once: the slower wins.
-	if d := p.SlewTime(Pose{0.2, 0.4}, Pose{0.7, 0.9}); !near(d, 0.3+89.0/125) {
-		t.Errorf("combined move = %v", d)
 	}
 	if d := p.SlewTime(Pose{0.2, 0.9}, Pose{0.2, 0.9}); d != 0 {
 		t.Errorf("no move = %v", d)
-	}
-	// A short hop across the dead zone costs the long way round (~2.5 s).
-	if d := p.SlewTime(Pose{-0.55, 0.9}, Pose{0.05, 0.9}); d < 2400*time.Millisecond || d > 3300*time.Millisecond {
-		t.Errorf("dead zone move = %v, want ~2.5-3 s", d)
 	}
 }
 

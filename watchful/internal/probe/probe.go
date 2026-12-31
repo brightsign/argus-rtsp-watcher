@@ -44,14 +44,15 @@ func FitLine(s []Sample) (a, b float64, err error) {
 
 // Result is what a probe measured.
 type Result struct {
-	Pan, Tilt        []Sample
-	PanOverheadS     float64
-	PanSlewDegPerS   float64
-	TiltOverheadS    float64
-	TiltSPerUnit     float64
-	DeadZoneMoveS    float64 // measured time of a short dead-zone crossing
-	DeadZonePenaltyS float64 // that time minus the fitted no-dead-zone time
-	DeadZoneTested   bool
+	Pan, Tilt         []Sample
+	PanOverheadS      float64
+	PanSlewDegPerS    float64
+	TiltOverheadS     float64
+	TiltSPerUnit      float64
+	SeamHop           [2]float64 // pan values of a short hop across the seam
+	SeamHopS          float64    // its measured time
+	SeamHopPredictedS float64    // the profile's prediction (the long way round)
+	SeamTested        bool
 }
 
 // Run times a series of moves. It returns the camera to where it started.
@@ -89,13 +90,13 @@ func Run(ctx context.Context, cam ptz.Camera, prof *ptz.Profile, clk clock.Clock
 		_ = cam.AbsoluteMove(ctx, orig, prof.ONVIF.Speed)
 	}()
 
-	// Pan: stay on the side of the dead zone the camera is on.
+	// Pan: stay on one side of the seam, the side the camera is on.
 	lo, hi := prof.Pan.Min, prof.Pan.Max
-	if dz := prof.Pan.DeadZone; len(dz) == 2 {
-		if orig.Pan <= dz[0] {
-			hi = dz[0]
+	if s := prof.Pan.Seam; s != nil {
+		if orig.Pan < *s {
+			hi = *s
 		} else {
-			lo = dz[1]
+			lo = *s
 		}
 	}
 	lo, hi = lo+0.02, hi-0.02
@@ -139,13 +140,10 @@ func Run(ctx context.Context, cam ptz.Camera, prof *ptz.Profile, clk clock.Clock
 	if a, b, err := FitLine(r.Tilt); err == nil {
 		r.TiltOverheadS, r.TiltSPerUnit = a, b
 	}
-	// Dead zone: a short hop across its edge.
-	if dz := prof.Pan.DeadZone; len(dz) == 2 {
-		from := ptz.Pose{Pan: dz[0] - 0.05, Tilt: level}
-		to := ptz.Pose{Pan: dz[0] + 0.1, Tilt: level}
-		if orig.Pan >= dz[1] {
-			from, to = ptz.Pose{Pan: dz[1] + 0.05, Tilt: level}, ptz.Pose{Pan: dz[1] - 0.1, Tilt: level}
-		}
+	// Seam: a short hop across it should go the long way round.
+	if sp := prof.Pan.Seam; sp != nil {
+		from := ptz.Pose{Pan: *sp - 0.05, Tilt: level}
+		to := ptz.Pose{Pan: *sp + 0.05, Tilt: level}
 		if _, err := timed(from); err != nil {
 			return r, err
 		}
@@ -153,13 +151,11 @@ func Run(ctx context.Context, cam ptz.Camera, prof *ptz.Profile, clk clock.Clock
 		if err != nil {
 			return r, err
 		}
-		if _, err := timed(from); err != nil {
-			return r, err
-		}
-		r.DeadZoneTested = true
-		r.DeadZoneMoveS = s
-		r.DeadZonePenaltyS = s - (r.PanOverheadS + 0.15*prof.Pan.DegPerUnit/r.PanSlewDegPerS)
-		fmt.Fprintf(log, "dead zone hop: %.2fs\n", s)
+		r.SeamTested = true
+		r.SeamHop = [2]float64{from.Pan, to.Pan}
+		r.SeamHopS = s
+		r.SeamHopPredictedS = r.PanOverheadS + prof.PanTravel(from.Pan, to.Pan)*prof.Pan.DegPerUnit/r.PanSlewDegPerS
+		fmt.Fprintf(log, "seam hop %+.2f -> %+.2f: %.2fs (long way round predicts %.2fs)\n", from.Pan, to.Pan, s, r.SeamHopPredictedS)
 	}
 	return r, nil
 }
@@ -178,7 +174,7 @@ func Report(w io.Writer, r Result, prof *ptz.Profile) {
 	row("pan.overhead_s", prof.Pan.OverheadS, r.PanOverheadS)
 	row("tilt.s_per_unit", prof.Tilt.SPerUnit, r.TiltSPerUnit)
 	row("tilt.overhead_s", prof.Tilt.OverheadS, r.TiltOverheadS)
-	if r.DeadZoneTested {
-		row("pan.dead_zone_penalty_s", prof.Pan.DeadZonePenaltyS, r.DeadZonePenaltyS)
+	if r.SeamTested {
+		row("seam hop seconds", r.SeamHopPredictedS, r.SeamHopS)
 	}
 }
