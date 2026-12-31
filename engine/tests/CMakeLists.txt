@@ -44,6 +44,9 @@ set(TEST_DEPENDENCIES
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/npu_core.cc
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/analysis/light_analyzer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/analysis/light_json.cpp
+    # camera-motion feedback (test_motion_event.cpp, test_motion_gate.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/input/motion_event.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/orchestration/motion_gate.cpp
 )
 
 add_executable(run_engine_tests ${TEST_SOURCES} ${TEST_DEPENDENCIES})

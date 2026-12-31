@@ -230,6 +230,7 @@ add_executable(argus-engine
         src/input/input_rtsp.cpp
         src/input/input_usb.cpp
         src/input/media_probe.cpp
+        src/input/motion_event.cpp
         # Common utilities
         src/common/device_info.cpp
         # Metrics module
@@ -241,6 +242,7 @@ add_executable(argus-engine
         $<$<BOOL:${ENABLE_YOLOX}>:src/models/model_runner_yolox.cpp>
         # Orchestration module
         src/orchestration/inference_worker.cpp
+        src/orchestration/motion_gate.cpp
         src/orchestration/orchestrator.cpp
         src/orchestration/visualization.cpp
         # Output module
