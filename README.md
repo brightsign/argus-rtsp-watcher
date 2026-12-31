@@ -7,8 +7,74 @@ Disclaimer: This works for me -- that's the entire guarantee. Built with AI in t
 ## This fork: argus-rtsp-watchful
 
 This is a fork of argus-rtsp-watcher that adds **Watchful**, a controller that
-points a PTZ camera at a detected person and keeps them in view. Nothing is
-built yet; the designs are:
+points a PTZ camera at a detected person and keeps them in view. It picks one
+person by a policy you write (who is looking at the display, who is close, who
+has not had attention lately), follows them, lets go when they leave or stop
+being interesting, and patrols presets in between.
+
+Watchful is a separate Go program in [watchful/](watchful/). The watcher starts
+and supervises it when a stream has a `ptz` block, the same way it runs the
+nightlights consumer. It reads the stream's analytics from MQTT and drives the
+camera over ONVIF.
+
+### Turning it on
+
+Add `ptz` (and, for best tracking, `motion_input`) to the PTZ camera's stream.
+See [examples/config-ptz.example.json](examples/config-ptz.example.json):
+
+```json
+{
+  "id": "ptz",
+  "rtsp_url": "rtsp://192.0.2.163:554/cam/realmonitor?channel=1&subtype=0",
+  "analytics_period_ms": 200,
+  "motion_input": true,
+  "ptz": {
+    "enabled": true,
+    "onvif": "192.0.2.163:80",
+    "user": "watchful",
+    "password_file": "/storage/sd/watchful/camera.pass",
+    "policy": "/storage/sd/watchful/policy.yaml"
+  }
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `analytics_period_ms` | How often the engine publishes analytics (100–10000). Use 100–200 for a followed camera; the default is slower. |
+| `motion_input` | `true`, or an object with `settle_ms` (0–2000, default 150), `max_overrun_ms` (100–10000, default 2000) and `max_shift_frac` (0–2, default 1). The engine listens on `bs/argus/<id>/motion` for Watchful's move announcements and shifts its tracks so people keep their IDs while the camera moves. Analytics then use schema `analytics/v7.2` and carry a `motion` object. |
+| `ptz.onvif` | Camera ONVIF `host:port`. |
+| `ptz.user`, `ptz.password_file` | Camera account. Keep the password in a file readable only by the player; `password` also works, but the zone dashboard shows it as `********`. |
+| `ptz.profile` | Camera profile name or file. Default `amcrest-ip4m-1041b` (bundled). |
+| `ptz.policy` | Watchful policy YAML. Without one, the built-in defaults apply. Edits are picked up within 2 s. See [watchful/examples/policy.example.yaml](watchful/examples/policy.example.yaml). |
+
+### Watching and steering it
+
+Watchful publishes retained state on `watchful/<id>/state` and decisions on
+`watchful/<id>/events` (for example "released person 3: max_attend"). Send
+commands to `watchful/<id>/cmd`:
+
+```sh
+mosquitto_sub -h <player> -t 'watchful/#' -v
+mosquitto_pub -h <player> -t watchful/ptz/cmd -m '{"cmd":"release"}'
+mosquitto_pub -h <player> -t watchful/ptz/cmd -m '{"cmd":"follow","argus_id":12}'
+mosquitto_pub -h <player> -t watchful/ptz/cmd -m '{"cmd":"mode","mode":"hold"}'   # auto | search | hold
+```
+
+### Tools
+
+The `watchful` binary also has set-up commands. Run them from a laptop on the
+camera's network, or on the player:
+
+| Command | What it does |
+|---|---|
+| `watchful probe --config config.json --stream ptz` | Times real moves and compares them with the camera profile. |
+| `watchful calibrate --config config.json --stream ptz --write my-camera.yaml` | Fits the lens model while one person stands still in view. Turn `motion_input` off first. |
+| `watchful validate-policy policy.yaml [--replay capture.txt]` | Checks a policy and, given recorded MQTT (`mosquitto_sub -v` output), prints who it would have watched and why. |
+
+Build and test it with `make build-watchful` and `make test-watchful`;
+`make build` packages it with everything else.
+
+### Design
 
 - [docs/DESIGN-watchful.md](docs/DESIGN-watchful.md): the controller. How it
   chooses a person, keeps them framed, decides they are no longer of interest,
@@ -18,7 +84,7 @@ built yet; the designs are:
   engine change. The controller announces each camera move over MQTT, and the
   engine shifts its tracks so people keep their IDs while the camera moves.
 
-Everything below describes the upstream watcher, which this fork keeps as is.
+Everything below describes the upstream watcher. This fork changes it only by adding the keys above and supervising Watchful.
 
 ## Try it Now!
 

@@ -63,13 +63,28 @@ Measured on 2026-12-30 with `gonvif` against `192.168.4.163`:
 | Control | ONVIF over HTTP Digest auth (not WS-Security) |
 | Zoom | None to speak of (fixed lens; zoom reads 0.008) |
 | Pan range | About 355° over the -1..1 range, so about 178° per unit. -1 and +1 are a few degrees apart. |
-| Pan slew | About 125°/s, plus about 0.3 s fixed cost per move |
-| Tilt slew | Full range in about 0.8 s, plus about 0.4 s fixed cost |
+| Pan slew | About 118°/s, plus about 0.24 s fixed cost per move (`watchful probe`, 2026-12-31) |
+| Tilt slew | About 0.45 s per tilt unit, plus about 0.33 s fixed cost |
 | Tilt mapping | Tilt 0 looks at the ceiling; level is about +0.9 |
 | `AbsoluteMove` | Does not return until the move finishes |
 | `GetStatus` | Held by the camera until any move in progress finishes |
 | Speed parameter | Barely changes the slew rate; speed 0.1 is ignored silently |
-| Dead zone | Moves that cross pan -0.5..0 go the long way round (about 2.5 s). Probably a mechanical stop. |
+| Pan seam | The mechanical stop is at pan 0. Travel is continuous through ±1 but never through 0, so a move whose short way crosses 0 goes the long way round: -0.05 → +0.05 takes 3.1 s, while -0.9 → +0.9 takes 0.56 s. |
+
+**Correction, 2026-12-31.** The first survey reported a "dead zone" at pan
+-0.5..0. Timing moves pair by pair with the Watchful driver showed that was
+wrong: there is one seam at pan 0, and slew time follows the motor's physical
+travel around it.
+
+| Move (pan) | Measured | Profile predicts |
+|---|---|---|
+| -0.60 → -0.30 | 0.73 s | 0.70 s |
+| -0.60 → +0.05 | 2.30 s | 2.28 s |
+| -0.30 → +0.10 | 2.70 s | 2.70 s |
+| -0.10 → +0.20 | 2.83 s | 2.80 s |
+| -0.90 → +0.90 | 0.56 s | 0.54 s |
+| +0.30 → +0.70 | 0.88 s | 0.84 s |
+| -0.05 → +0.05 | 3.11 s | 3.10 s |
 
 These quirks drive several decisions below, so they belong in a per-camera
 profile, not in code.
@@ -81,7 +96,7 @@ profile, not in code.
 ### 3.1 The camera moving breaks the tracker
 
 If argus runs on the PTZ camera's own stream, every move shifts the whole
-image. ByteTrack predicts each person's box from its recent motion, so a pan
+image. The tracker predicts each person's box from its recent motion, so a pan
 looks like everyone jumped sideways at once. Expect track IDs to break or swap
 during and just after a move.
 
@@ -262,8 +277,8 @@ stateDiagram-v2
 
 **Searching** is the default "look for people" behaviour. With topology A the
 camera patrols a list of presets, holding each one for a few seconds so argus
-can detect people. The patrol must avoid the dead zone (pan -0.5..0 on this
-camera), or allow for the long way round. With topology B the PTZ camera just
+can detect people. The patrol orders its stops along the camera's physical
+pan travel and visits them back and forth, so no leg crosses the pan seam. With topology B the PTZ camera just
 parks at home.
 
 **Acquiring** makes one move to the chosen person and waits for the blind
@@ -323,7 +338,7 @@ Each feature is normalised to 0..1, multiplied by its weight, and summed:
 | `stickiness` | is the current target | Hysteresis: keep watching unless clearly beaten |
 
 Moving the camera has a cost, so `central` includes the slew time from the
-camera profile. A person across the dead zone costs 2.5 s, not 0.5 s.
+camera profile. A person just across the pan seam costs about 3 s, not 0.3 s.
 
 ### 7.2 Rules
 
@@ -377,8 +392,8 @@ camera.
    `aim + vel × (latency + expected_move_time)`.
 2. Convert the frame error to an angle using the lens calibration, add it to
    the pose at capture time, and clamp to the camera's limits.
-3. If the path crosses the dead zone, compare the long-way time with the
-   value of the move. A far-off target may be better left alone for a moment.
+3. If the move would go the long way round the pan seam, make it only when
+   the person is about to leave the frame; otherwise wait.
 4. Call `MoveTo`, record the `MoveWindow`, and ignore detections in it.
 
 **Lens calibration.** This camera has strong barrel distortion (see the
@@ -512,7 +527,7 @@ tuning possible and is what a director agent would read.
    simulation, then for real at a 100–200 ms argus publish period.
 5. **Attention + selector:** the state machine, release rules, weighted score,
    filter expression, MQTT state/events/cmd.
-6. **Searching:** a preset patrol that avoids the dead zone.
+6. **Searching:** a preset patrol that never crosses the pan seam.
 7. **Topology B (optional):** wide-camera ingest and wide→PTZ calibration.
 8. **Director agent (optional):** set-up-time policy writer first; run-time
    advisor only if it proves useful, after measuring NPU/CPU cost next to argus.

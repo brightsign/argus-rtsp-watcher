@@ -28,6 +28,9 @@ controller can use it, not just Watchful.
 | argus engine | New `MotionInput`: its own mosquitto client, subscribes to the stream's `motion` topic | New file, ~150 lines |
 | argus engine | Supervisor loop: skip tracker updates for frames captured during a move; apply the shift when the move ends | ~60 lines in `orchestrator.cpp` |
 | argus engine | `Tracker` and `ByteTrackLite`: new `apply_camera_motion()` that shifts all track state | ~80 lines |
+
+Note (2026-12-31): the engine as configured runs the legacy `Tracker`, not
+ByteTrack. Both trackers implement `apply_camera_motion()`, and both have tests.
 | argus engine | Analytics message: new `motion` object; new `motion_ack` topic | ~40 lines in [`mqtt_publisher.cpp`](../engine/src/output/mqtt_publisher.cpp) |
 | argus engine | Config: `motion_input` block, off by default | ~30 lines |
 | argus watcher | `configgen`: render the per-stream `motion` topic | A few lines |
