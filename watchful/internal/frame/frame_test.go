@@ -18,7 +18,7 @@ func framer(t *testing.T) *Framer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Framer{Pol: policy.Default().Frame, Prof: prof, Lens: prof.Lens}
+	return New(policy.Default().Frame, prof)
 }
 
 var t0 = time.Unix(80_000, 0)
@@ -61,6 +61,7 @@ func TestOneMoveRecentresStillTarget(t *testing.T) {
 
 func TestLeadsMovingTarget(t *testing.T) {
 	f := framer(t)
+	f.LeadBias = 0
 	cur := ptz.Pose{Pan: 0.3, Tilt: 0.9}
 	pose := f.Prof.ToAngle(cur)
 	at := f.Lens.ToWorld(pose, 0.6, -1.0/3)
@@ -124,5 +125,32 @@ func TestCost(t *testing.T) {
 	far := seen(f, geom.Angle{Pan: -80, Tilt: 0}, cur, geom.Angle{})
 	if c := f.Cost(far, cur); c < 2*time.Second {
 		t.Fatalf("cost across the dead zone = %v", c)
+	}
+}
+
+func TestLeadBiasParksWalkerBehindSpot(t *testing.T) {
+	f := framer(t)
+	cur := ptz.Pose{Pan: 0.3, Tilt: 0.9}
+	at := f.Lens.ToWorld(f.Prof.ToAngle(cur), 0.6, -1.0/3)
+	vel := geom.Angle{Pan: 20}
+	p := f.Decide(t0, seen(f, at, cur, vel), cur)
+	arrive := at.Add(vel.Scale((f.Pol.Latency.D() + p.Expect).Seconds()))
+	img, _ := f.Image(p.To, arrive)
+	want := 0.5 - f.LeadBias*f.Pol.Deadband[0]
+	if !p.Move || math.Abs(img[0]-want) > 0.03 {
+		t.Fatalf("walker arrives at x=%.3f, want %.3f (%+v)", img[0], want, p)
+	}
+}
+
+func TestMovesEarlyForWalkerAboutToLeave(t *testing.T) {
+	f := framer(t)
+	cur := ptz.Pose{Pan: 0.3, Tilt: 0.9}
+	// Inside the box but near its right edge, walking right fast.
+	at := f.Lens.ToWorld(f.Prof.ToAngle(cur), 2*(0.5+0.10)-1, 2*0.33-1)
+	if p := f.Decide(t0, seen(f, at, cur, geom.Angle{Pan: 25}), cur); !p.Move {
+		t.Fatalf("waited for the walker to leave the box: %+v", p)
+	}
+	if p := f.Decide(t0, seen(f, at, cur, geom.Angle{}), cur); p.Move {
+		t.Fatalf("moved for a still person inside the box: %+v", p)
 	}
 }

@@ -104,7 +104,11 @@ func Parse(b []byte) (*Analytics, error) {
 // a blind window: boxes captured before the move's end plus settle time are
 // ignored (DESIGN-watchful 3.1).
 type Gate struct {
-	Settle     time.Duration
+	Settle time.Duration
+	// AwaitLimit bounds how long (by capture time past the blind window) to
+	// wait for the engine to report the awaited epoch; after that the blind
+	// window alone decides. Zero means 3 s.
+	AwaitLimit time.Duration
 	moving     bool
 	awaitEpoch uint32
 	blindUntil time.Time
@@ -139,8 +143,12 @@ func (g *Gate) Accept(a *Analytics) Verdict {
 		if a.Motion.State != "idle" {
 			return Verdict{Reason: "engine is holding its tracker (" + a.Motion.State + ")"}
 		}
+		limit := g.AwaitLimit
+		if limit == 0 {
+			limit = 3 * time.Second
+		}
 		// Serial-number comparison: applied_epoch at or past the awaited one.
-		if int32(a.Motion.AppliedEpoch-g.awaitEpoch) < 0 {
+		if int32(a.Motion.AppliedEpoch-g.awaitEpoch) < 0 && a.DetTime().Before(g.blindUntil.Add(limit)) {
 			return Verdict{Reason: "engine has not finished the move yet"}
 		}
 		g.awaitEpoch = 0

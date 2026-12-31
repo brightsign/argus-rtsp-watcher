@@ -137,3 +137,16 @@ func TestGateEpochWraps(t *testing.T) {
 		t.Fatalf("applied epoch past a wrap rejected: %+v", v)
 	}
 }
+
+func TestGateStopsWaitingForAnEpochThatNeverComes(t *testing.T) {
+	g := &Gate{Settle: 150 * time.Millisecond}
+	// The engine restarted mid-move and will never report epoch 10.
+	g.MoveDone(10, time.UnixMilli(1767225600400-500))
+	if v := g.Accept(mustParse(t, withMotion("idle", 0, 0))); v.OK {
+		t.Fatal("accepted before the await limit")
+	}
+	g.MoveDone(10, time.UnixMilli(1767225600400-4000))
+	if v := g.Accept(mustParse(t, withMotion("idle", 0, 0))); !v.OK {
+		t.Fatalf("still waiting after the limit: %+v", v)
+	}
+}
