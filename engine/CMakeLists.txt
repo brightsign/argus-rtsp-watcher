@@ -231,6 +231,8 @@ add_executable(argus-engine
         src/input/input_usb.cpp
         src/input/media_probe.cpp
         src/input/motion_event.cpp
+        src/input/motion_input.cpp
+        src/input/motion_queue.cpp
         # Common utilities
         src/common/device_info.cpp
         # Metrics module

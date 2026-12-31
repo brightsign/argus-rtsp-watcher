@@ -46,6 +46,7 @@ set(TEST_DEPENDENCIES
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/analysis/light_json.cpp
     # camera-motion feedback (test_motion_event.cpp, test_motion_gate.cpp)
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/input/motion_event.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/input/motion_queue.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/orchestration/motion_gate.cpp
     # test_camera_motion_tracking.cpp drives the real tracker
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/tracking/tracker.cpp
