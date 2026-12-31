@@ -12,6 +12,7 @@
 package main
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -24,6 +25,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"syscall"
+
+	"argus-rtsp-watcher/internal/config"
 )
 
 // restartHeaderName/Value must accompany a POST /restart. A custom header
@@ -90,6 +93,13 @@ func (s *server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "config not found: "+err.Error(), http.StatusNotFound)
 			return
 		}
+		// Never show a camera password: the dashboard is reachable by anyone
+		// on the LAN. Configs without one are served byte for byte.
+		if bytes.Contains(b, []byte(`"password"`)) {
+			if red, err := config.RedactSecrets(b); err == nil {
+				b = red
+			}
+		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(b)
@@ -103,6 +113,17 @@ func (s *server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		if !json.Valid(body) {
 			http.Error(w, "invalid JSON", http.StatusBadRequest)
 			return
+		}
+		// The page sends back the redacted placeholder it was given; put the
+		// stored password back rather than saving the placeholder.
+		if bytes.Contains(body, []byte(config.RedactedPassword)) {
+			stored, _ := os.ReadFile(s.configPath)
+			restored, err := config.RestoreSecrets(body, stored)
+			if err != nil {
+				http.Error(w, "invalid config: "+err.Error(), http.StatusBadRequest)
+				return
+			}
+			body = restored
 		}
 		if err := atomicWrite(s.configPath, body); err != nil {
 			http.Error(w, "write error: "+err.Error(), http.StatusInternalServerError)

@@ -214,3 +214,52 @@ func TestWatcherSignalerRefusesWhenPIDIsNotTheParent(t *testing.T) {
 		t.Errorf("err = %v; a mismatched pid is a different failure from no pid", err)
 	}
 }
+
+func TestGetConfigRedactsPTZPassword(t *testing.T) {
+	s, configPath := newTestServer(t, &recordingSignaler{})
+	stored := `{"streams":[{"id":"ptz","ptz":{"enabled":true,"user":"admin","password":"hunter2"}}]}`
+	if err := os.WriteFile(configPath, []byte(stored), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	recorder := do(t, s, http.MethodGet, "/config", "", nil)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d", recorder.Code)
+	}
+	if strings.Contains(recorder.Body.String(), "hunter2") {
+		t.Fatalf("GET /config leaked the camera password: %s", recorder.Body.String())
+	}
+	if !strings.Contains(recorder.Body.String(), `"user": "admin"`) {
+		t.Fatalf("redaction lost other ptz fields: %s", recorder.Body.String())
+	}
+}
+
+func TestGetConfigWithoutSecretsIsServedVerbatim(t *testing.T) {
+	s, configPath := newTestServer(t, &recordingSignaler{})
+	stored := `{"streams":[{"id":"a","ptz":{"password_file":"/p"}}]}`
+	if err := os.WriteFile(configPath, []byte(stored), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := do(t, s, http.MethodGet, "/config", "", nil).Body.String(); got != stored {
+		t.Fatalf("body = %q, want verbatim %q", got, stored)
+	}
+}
+
+func TestPutConfigKeepsStoredPasswordForPlaceholder(t *testing.T) {
+	s, configPath := newTestServer(t, &recordingSignaler{})
+	stored := `{"streams":[{"id":"ptz","ptz":{"password":"hunter2"}}]}`
+	if err := os.WriteFile(configPath, []byte(stored), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// The dashboard sends back what GET gave it, with a zone edit.
+	body := `{"streams":[{"id":"ptz","zone":[0,0,1,1],"ptz":{"password":"********"}}]}`
+	if rec := do(t, s, http.MethodPut, "/config", body, nil); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	written, _ := os.ReadFile(configPath)
+	if !strings.Contains(string(written), "hunter2") || strings.Contains(string(written), "********") {
+		t.Fatalf("saved config lost the password: %s", written)
+	}
+	if !strings.Contains(string(written), "zone") {
+		t.Fatalf("saved config lost the edit: %s", written)
+	}
+}
