@@ -2,6 +2,24 @@
 
 Run real-time person and gaze analytics on **multiple RTSP camera feeds** from a single NPU-equipped BrightSign player.
 
+Disclaimer: This works for me -- that's the entire guarantee. Built with AI in the loop, so check your own biases before you love it or hate it on principle. Use at your own risk, fork freely, and don't @ me when it explodes. (But do drop me a note if it helps -- pay it forward.)
+
+## This fork: argus-rtsp-watchful
+
+This is a fork of argus-rtsp-watcher that adds **Watchful**, a controller that
+points a PTZ camera at a detected person and keeps them in view. Nothing is
+built yet; the designs are:
+
+- [docs/DESIGN-watchful.md](docs/DESIGN-watchful.md): the controller. How it
+  chooses a person, keeps them framed, decides they are no longer of interest,
+  and goes back to searching. Includes the measured behaviour of the Amcrest
+  IP4M-1041B.
+- [docs/DESIGN-motion-feedback.md](docs/DESIGN-motion-feedback.md): an opt-in
+  engine change. The controller announces each camera move over MQTT, and the
+  engine shifts its tracks so people keep their IDs while the camera moves.
+
+Everything below describes the upstream watcher, which this fork keeps as is.
+
 ## Try it Now!
 
 Want to see it run before building anything? Grab the prebuilt extension, drop it on an SD card, and reboot the player — no toolchain, no cross-compile, no cache setup.
