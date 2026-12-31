@@ -47,6 +47,9 @@ set(TEST_DEPENDENCIES
     # camera-motion feedback (test_motion_event.cpp, test_motion_gate.cpp)
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/input/motion_event.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/orchestration/motion_gate.cpp
+    # test_camera_motion_tracking.cpp drives the real tracker
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/tracking/tracker.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/tracking/byte_tracker_lite.cpp
 )
 
 add_executable(run_engine_tests ${TEST_SOURCES} ${TEST_DEPENDENCIES})

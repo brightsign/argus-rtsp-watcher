@@ -139,6 +139,16 @@ public:
   // Reset state (e.g., on source restart)
   void reset();
 
+  // Camera-motion compensation. The camera moved, so every person in the image
+  // moved by (dx, dy) source pixels and scaled by `scale` about the frame
+  // centre. Shift all per-track pixel state -- boxes, centres and every history
+  // ring buffer -- so the next update() matches people where they now appear
+  // and computes no false speed or direction. paused_s is how long updates were
+  // held; legacy tracks advance by their own velocity for that long (capped).
+  // ROI membership is re-derived so the shift itself fires no enter/exit.
+  // now_ts is on the same clock as update()'s ts. Returns tracks shifted.
+  int apply_camera_motion(float dx, float dy, float scale, double paused_s, double now_ts) noexcept;
+
   // NEW: set frame size for ROI enter/exit and distance scaling
   void set_frame_size(int w, int h) noexcept {
     frame_w_ = (w > 0 ? w : 640);
@@ -210,6 +220,9 @@ private:
     bool exit_sent{false};   // One-shot flag: true after first exit event
     bool was_inside{false};  // Previous frame inside state for hysteresis
   };
+
+  // True when more than 35% of the box overlaps the enter/exit ROI.
+  bool roi_contains(float x0, float y0, float x1, float y1) const noexcept;
 
   // helpers
   static float iou(float x0a,float y0a,float x1a,float y1a,

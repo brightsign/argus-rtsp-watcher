@@ -302,33 +302,8 @@ void Tracker::update_track(TrackStateInternal& t, const Detection& d, double ts,
   // 3.1) ROI enter/exit tracking
   // V7.2b: Lowered threshold to 35% for wide bboxes (close to camera)
   // Track is IN ROI if >35% of bbox overlaps with ROI bounds
-  auto inside_roi = [&](float x0, float y0, float x1, float y1, float cx, float cy) -> bool {
-    const float bx = cfg_.enter_exit_border_frac * frame_w_;
-    const float by = cfg_.enter_exit_border_frac * frame_h_;
-    
-    // Clip bbox to ROI boundaries to get overlapping region
-    float roi_left = bx;
-    float roi_right = frame_w_ - bx;
-    float roi_top = by;
-    float roi_bottom = frame_h_ - by;
-    
-    float overlap_left = std::max(x0, roi_left);
-    float overlap_right = std::min(x1, roi_right);
-    float overlap_top = std::max(y0, roi_top);
-    float overlap_bottom = std::min(y1, roi_bottom);
-    
-    // Calculate overlap area and bbox area
-    float overlap_width = std::max(0.0f, overlap_right - overlap_left);
-    float overlap_height = std::max(0.0f, overlap_bottom - overlap_top);
-    float overlap_area = overlap_width * overlap_height;
-    
-    float bbox_width = x1 - x0;
-    float bbox_height = y1 - y0;
-    float bbox_area = bbox_width * bbox_height;
-    
-    // Track is IN ROI if >35% of bbox overlaps with ROI (lowered from 50% for wide bboxes)
-    float overlap_ratio = (bbox_area > 0) ? (overlap_area / bbox_area) : 0.0f;
-    return overlap_ratio > 0.35f;
+  auto inside_roi = [&](float x0, float y0, float x1, float y1, float /*cx*/, float /*cy*/) -> bool {
+    return roi_contains(x0, y0, x1, y1);
   };
   bool now_inside = inside_roi(t.x0, t.y0, t.x1, t.y1, t.cx, t.cy);
   
@@ -1299,7 +1274,7 @@ void Tracker::update_with_bytetrack(const std::vector<Detection>& dets, double t
     update_behavior_fields(t, ts, fps);
     
     // Update state
-    if (!bt_tr.confirmed && t.hits >= cfg_.confirm_hits) {
+    if (bt_tr.confirmed || t.hits >= cfg_.confirm_hits) {
       t.state = ::TrackState::Confirmed;
     }
     
@@ -1307,4 +1282,88 @@ void Tracker::update_with_bytetrack(const std::vector<Detection>& dets, double t
   }
   
   tracks_.swap(new_tracks);
+}
+
+bool Tracker::roi_contains(float x0, float y0, float x1, float y1) const noexcept {
+  const float bx = cfg_.enter_exit_border_frac * frame_w_;
+  const float by = cfg_.enter_exit_border_frac * frame_h_;
+  
+  // Clip bbox to ROI boundaries to get overlapping region
+  float roi_left = bx;
+  float roi_right = frame_w_ - bx;
+  float roi_top = by;
+  float roi_bottom = frame_h_ - by;
+  
+  float overlap_left = std::max(x0, roi_left);
+  float overlap_right = std::min(x1, roi_right);
+  float overlap_top = std::max(y0, roi_top);
+  float overlap_bottom = std::min(y1, roi_bottom);
+  
+  // Calculate overlap area and bbox area
+  float overlap_width = std::max(0.0f, overlap_right - overlap_left);
+  float overlap_height = std::max(0.0f, overlap_bottom - overlap_top);
+  float overlap_area = overlap_width * overlap_height;
+  
+  float bbox_width = x1 - x0;
+  float bbox_height = y1 - y0;
+  float bbox_area = bbox_width * bbox_height;
+  
+  // Track is IN ROI if >35% of bbox overlaps with ROI (lowered from 50% for wide bboxes)
+  float overlap_ratio = (bbox_area > 0) ? (overlap_area / bbox_area) : 0.0f;
+  return overlap_ratio > 0.35f;
+}
+
+int Tracker::apply_camera_motion(float dx, float dy, float scale, double paused_s,
+                                 double now_ts) noexcept {
+  if (!std::isfinite(dx) || !std::isfinite(dy) || !std::isfinite(scale) || scale <= 0.f) return 0;
+  const float fcx = 0.5f * static_cast<float>(frame_w_);
+  const float fcy = 0.5f * static_cast<float>(frame_h_);
+  auto mx = [&](float x) { return fcx + scale * (x - fcx) + dx; };
+  auto my = [&](float y) { return fcy + scale * (y - fcy) + dy; };
+
+  if (byte_tracker_) byte_tracker_->apply_camera_motion(dx, dy, scale, fcx, fcy);
+
+  // Legacy core: age_and_gc() skips prediction across gaps over 1 s, so carry
+  // each track forward by its own velocity here. Capped: velocity estimates
+  // are noisy and a person does not walk far in a couple of seconds.
+  const bool advance = !byte_tracker_;
+  const double pause = std::clamp(paused_s, 0.0, 2.0);
+
+  int n = 0;
+  for (auto& kv : tracks_) {
+    auto& t = kv.second;
+    float ax = 0.f, ay = 0.f;
+    if (advance) {
+      const float cap = 0.5f * std::max(1.f, t.w);
+      ax = std::clamp(static_cast<float>(t.vx * scale * pause), -cap, cap);
+      ay = std::clamp(static_cast<float>(t.vy * scale * pause), -cap, cap);
+    }
+    t.x0 = mx(t.x0) + ax; t.x1 = mx(t.x1) + ax;
+    t.y0 = my(t.y0) + ay; t.y1 = my(t.y1) + ay;
+    t.cx = mx(t.cx) + ax; t.cy = my(t.cy) + ay;
+    t.cx_prev = mx(t.cx_prev) + ax; t.cy_prev = my(t.cy_prev) + ay;
+    t.w *= scale; t.h *= scale;
+    t.vx *= scale; t.vy *= scale;
+    for (int i = 0; i < TrackStateInternal::HIST_SIZE; ++i) {
+      t.cx_hist[i] = mx(t.cx_hist[i]) + ax;
+      t.cy_hist[i] = my(t.cy_hist[i]) + ay;
+      t.x0_hist[i] = mx(t.x0_hist[i]) + ax;
+      t.x1_hist[i] = mx(t.x1_hist[i]) + ax;
+      t.y0_hist[i] = my(t.y0_hist[i]) + ay;
+      t.y1_hist[i] = my(t.y1_hist[i]) + ay;
+      t.w_hist[i] *= scale;
+      t.h_hist[i] *= scale;
+      t.area_hist[i] *= scale * scale;
+      // Keep the history's time span: shift it forward by the pause so the
+      // next velocity estimate does not divide a normal step by a long gap.
+      t.ts_hist[i] += pause;
+    }
+    t.last_ts = now_ts;
+    t.last_dir_ts = now_ts;
+    t.last_moving_ts = now_ts;
+    // The person did not cross the ROI border; the camera did.
+    t.was_inside = roi_contains(t.x0, t.y0, t.x1, t.y1);
+    ++n;
+  }
+  return n;
 }
