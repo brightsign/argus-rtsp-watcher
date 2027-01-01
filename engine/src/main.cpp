@@ -362,6 +362,12 @@ int main(int argc, char** argv) {
     pc.zone.x1 = appcfg.zone.x1;
     pc.zone.y1 = appcfg.zone.y1;
     pc.light = appcfg.light;
+    pc.motion_input.enabled = appcfg.motion_input.enabled;
+    pc.motion_input.topic = appcfg.motion_input.topic;
+    pc.motion_input.ack_topic = appcfg.motion_input.ack_topic;
+    pc.motion_input.settle_ms = appcfg.motion_input.settle_ms;
+    pc.motion_input.max_overrun_ms = appcfg.motion_input.max_overrun_ms;
+    pc.motion_input.max_shift_frac = appcfg.motion_input.max_shift_frac;
 
     // Horizontal flip (mirror correction for front-facing cameras)
     pc.flip_horizontal = appcfg.flip_horizontal;

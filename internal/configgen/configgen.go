@@ -33,6 +33,17 @@ func Topic(prefix, id string) string {
 	return fmt.Sprintf("%s/%s/analytics", prefix, id)
 }
 
+// MotionTopic is where a PTZ controller publishes motion/v1 for a stream; the
+// engine subscribes to it when the stream enables motion_input.
+func MotionTopic(prefix, id string) string {
+	return fmt.Sprintf("%s/%s/motion", prefix, id)
+}
+
+// MotionAckTopic is where the engine acknowledges each camera move.
+func MotionAckTopic(prefix, id string) string {
+	return fmt.Sprintf("%s/%s/motion_ack", prefix, id)
+}
+
 // ClientID returns the per-stream MQTT client id. The broker allows one
 // connection per client id, so engines sharing an id evict each other.
 func ClientID(id string) string {
@@ -109,6 +120,26 @@ func Render(s config.Stream, o Options) ([]byte, error) {
 
 	m["light"] = renderLight(s.Light)
 
+	// Camera-motion feedback: only rendered when enabled, so other streams'
+	// engine configs are unchanged. Unset tunables take the engine defaults.
+	if s.MotionInputEnabled() {
+		mi := map[string]any{
+			"enabled":   true,
+			"topic":     MotionTopic(o.TopicPrefix, s.ID),
+			"ack_topic": MotionAckTopic(o.TopicPrefix, s.ID),
+		}
+		if v := s.MotionInput.SettleMS; v != nil {
+			mi["settle_ms"] = *v
+		}
+		if v := s.MotionInput.MaxOverrunMS; v != nil {
+			mi["max_overrun_ms"] = *v
+		}
+		if v := s.MotionInput.MaxShiftFrac; v != nil {
+			mi["max_shift_frac"] = *v
+		}
+		m["motion_input"] = mi
+	}
+
 	input, ok := m["input"].(map[string]any)
 	if !ok {
 		return nil, fmt.Errorf("template missing input object")
@@ -179,6 +210,9 @@ func Render(s config.Stream, o Options) ([]byte, error) {
 	mqtt["client_id"] = ClientID(s.ID)
 	mqtt["host"] = o.MQTTHost
 	mqtt["port"] = o.MQTTPort
+	if s.AnalyticsPeriodMS > 0 {
+		mqtt["period_ms"] = s.AnalyticsPeriodMS
+	}
 
 	return json.MarshalIndent(m, "", "  ")
 }

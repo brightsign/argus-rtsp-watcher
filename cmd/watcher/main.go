@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -66,6 +67,13 @@ const (
 	// it; a global restart restarts it so edits apply.
 	nightlightsID     = "nightlights"
 	nightlightsBinary = "nightlights"
+
+	// watchfulID is the supervised PTZ controller: it reads the same
+	// config.json, follows people on every stream whose ptz block is enabled,
+	// and tells that stream's engine when the camera moves. Included only when
+	// at least one stream enables ptz.
+	watchfulID     = "watchful"
+	watchfulBinary = "watchful"
 )
 
 func main() {
@@ -96,6 +104,9 @@ func main() {
 	w, err := config.Load(cfgPath)
 	if err != nil {
 		log.Fatalf("config load: %v", err)
+	}
+	for _, warn := range w.Warnings() {
+		log.Printf("config warning: %s", warn)
 	}
 
 	tpl, err := config.EngineTemplate(w, pkgDefault)
@@ -322,6 +333,9 @@ func buildSpecs(w config.Watcher, opts configgen.Options, engineBin, extDir, cfg
 	if spec, ok := nightlightsSpec(w, extDir, cfgPath); ok {
 		specs = append(specs, spec)
 	}
+	if spec, ok := watchfulSpec(w, opts, extDir, cfgPath); ok {
+		specs = append(specs, spec)
+	}
 	return specs, nil
 }
 
@@ -351,6 +365,52 @@ func nightlightsSpec(w config.Watcher, extDir, cfgPath string) (supervisor.Spec,
 		Args:        []string{"--config", cfgPath},
 		Env:         []string{"PATH=" + extDir + "/bin:/usr/bin:/bin"},
 		Fingerprint: hex.EncodeToString(sum[:]),
+	}, true
+}
+
+// watchfulSpec returns a supervised Watchful process when at least one stream
+// enables its ptz block. Watchful reads the same config.json; the broker and
+// topic prefix come from the options the engines are rendered with, so both
+// sides agree on topics. The fingerprint covers the ptz-enabled streams' ptz
+// and motion_input blocks (minus the password) and the contents of any policy
+// or profile file they name, so editing those restarts Watchful and nothing
+// else does.
+func watchfulSpec(w config.Watcher, opts configgen.Options, extDir, cfgPath string) (supervisor.Spec, bool) {
+	streams := w.PTZStreams()
+	if len(streams) == 0 {
+		return supervisor.Spec{}, false
+	}
+	h := sha256.New()
+	fmt.Fprintf(h, "%s|%s|%s:%d|%s\n", watchfulID, cfgPath, opts.MQTTHost, opts.MQTTPort, opts.TopicPrefix)
+	for _, s := range streams {
+		// Secrets stay out of the fingerprint (fingerprints can end up in
+		// logs); a password change is applied by "Restart services".
+		ptz := *s.PTZ
+		ptz.Password = ""
+		b, _ := json.Marshal(struct {
+			ID     string
+			PTZ    config.PTZConfig
+			Motion *config.MotionInputConfig
+			Period int
+		}{s.ID, ptz, s.MotionInput, s.AnalyticsPeriodMS})
+		h.Write(b)
+		for _, f := range []string{s.PTZ.Policy, s.PTZ.Profile} {
+			if f == "" || !filepath.IsAbs(f) {
+				continue
+			}
+			if data, err := os.ReadFile(f); err == nil {
+				fmt.Fprintf(h, "\x00%s\x00", f)
+				h.Write(data)
+			}
+		}
+	}
+	return supervisor.Spec{
+		ID:  watchfulID,
+		Bin: filepath.Join(extDir, watchfulBinary),
+		Args: []string{"run", "--config", cfgPath, "--profiles", filepath.Join(extDir, "profiles"),
+			"--mqtt", fmt.Sprintf("%s:%d", opts.MQTTHost, opts.MQTTPort), "--topic-prefix", opts.TopicPrefix},
+		Env:         []string{"PATH=" + extDir + "/bin:/usr/bin:/bin"},
+		Fingerprint: hex.EncodeToString(h.Sum(nil)),
 	}, true
 }
 

@@ -201,24 +201,27 @@ var streamIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 // RTSPURL, FilePath (file-driven tests), or USB (the auto-detected local USB
 // camera).
 type Stream struct {
-	ID                  string       `json:"id"`
-	RTSPURL             string       `json:"rtsp_url"`
-	FilePath            string       `json:"file_path"`
-	USB                 bool         `json:"usb"`        // use the auto-detected local USB camera
-	USBWidth            int          `json:"usb_width"`  // optional USB capture width  (0 = engine default)
-	USBHeight           int          `json:"usb_height"` // optional USB capture height (0 = engine default)
-	USBFPS              int          `json:"usb_fps"`    // optional USB capture fps    (0 = engine default)
-	TargetFPS           int          `json:"target_fps"`
-	Confidence          *float64     `json:"confidence"`            // optional per-stream person-detection threshold 0..1; nil inherits the global confidence (else DefaultConfidence)
-	DetectFaces         *bool        `json:"detect_faces"`          // optional face-detection toggle (nil = engine default on); false disables RetinaFace (test_yolo_only), leaving person detection running
-	Zone                []float64    `json:"zone"`                  // optional [x0,y0,x1,y1], normalized 0..1
-	ZoneMode            string       `json:"zone_mode"`             // zone membership test: "any" (default) or "base"
-	ZoneColor           string       `json:"zone_color"`            // zone outline color "#RRGGBB" (default DefaultZoneColor)
-	ZoneThickness       int          `json:"zone_thickness"`        // zone outline width in px, 1..MaxZoneThickness (default 3)
-	ZoneBorderThickness int          `json:"zone_border_thickness"` // red alert-border width in px, 1..MaxZoneBorderThickness (default 20)
-	ZoneWindowMin       int          `json:"zone_window_minutes"`   // rolling window (min) for the on-frame detect counter (default 15)
-	Light               *LightConfig `json:"light"`                 // optional light/dark detection overrides (nil = all defaults)
-	Nightlight          *NightlightConfig `json:"nightlight"`       // optional person-triggered bulb control, consumed by argus-mqtt-nightlights (nil = disabled)
+	ID                  string             `json:"id"`
+	RTSPURL             string             `json:"rtsp_url"`
+	FilePath            string             `json:"file_path"`
+	USB                 bool               `json:"usb"`        // use the auto-detected local USB camera
+	USBWidth            int                `json:"usb_width"`  // optional USB capture width  (0 = engine default)
+	USBHeight           int                `json:"usb_height"` // optional USB capture height (0 = engine default)
+	USBFPS              int                `json:"usb_fps"`    // optional USB capture fps    (0 = engine default)
+	TargetFPS           int                `json:"target_fps"`
+	Confidence          *float64           `json:"confidence"`            // optional per-stream person-detection threshold 0..1; nil inherits the global confidence (else DefaultConfidence)
+	DetectFaces         *bool              `json:"detect_faces"`          // optional face-detection toggle (nil = engine default on); false disables RetinaFace (test_yolo_only), leaving person detection running
+	Zone                []float64          `json:"zone"`                  // optional [x0,y0,x1,y1], normalized 0..1
+	ZoneMode            string             `json:"zone_mode"`             // zone membership test: "any" (default) or "base"
+	ZoneColor           string             `json:"zone_color"`            // zone outline color "#RRGGBB" (default DefaultZoneColor)
+	ZoneThickness       int                `json:"zone_thickness"`        // zone outline width in px, 1..MaxZoneThickness (default 3)
+	ZoneBorderThickness int                `json:"zone_border_thickness"` // red alert-border width in px, 1..MaxZoneBorderThickness (default 20)
+	ZoneWindowMin       int                `json:"zone_window_minutes"`   // rolling window (min) for the on-frame detect counter (default 15)
+	Light               *LightConfig       `json:"light"`                 // optional light/dark detection overrides (nil = all defaults)
+	Nightlight          *NightlightConfig  `json:"nightlight"`            // optional person-triggered bulb control, consumed by argus-mqtt-nightlights (nil = disabled)
+	AnalyticsPeriodMS   int                `json:"analytics_period_ms"`   // optional analytics publish period in ms, 100..10000 (0 = template value)
+	MotionInput         *MotionInputConfig `json:"motion_input"`          // optional camera-motion feedback from a PTZ controller (nil = off)
+	PTZ                 *PTZConfig         `json:"ptz"`                   // optional PTZ camera driven by Watchful (nil = not a PTZ)
 }
 
 // NightlightConfig is per-stream person-triggered bulb control, consumed by the
@@ -569,6 +572,19 @@ func (w Watcher) Validate() error {
 		}
 		if s.Nightlight != nil {
 			if err := validateNightlight(s.ID, s.Nightlight); err != nil {
+				return err
+			}
+		}
+		if err := validateAnalyticsPeriod(s.ID, s.AnalyticsPeriodMS); err != nil {
+			return err
+		}
+		if s.MotionInput != nil {
+			if err := validateMotionInput(s.ID, s.MotionInput); err != nil {
+				return err
+			}
+		}
+		if s.PTZ != nil {
+			if err := validatePTZ(s.ID, s.PTZ); err != nil {
 				return err
 			}
 		}

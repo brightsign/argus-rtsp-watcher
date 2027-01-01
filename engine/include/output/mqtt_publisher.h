@@ -101,6 +101,8 @@ private:
   std::string light_topic_;
   LightState  light_{};
   bool        light_enabled_{false};
+  bool        motion_enabled_{false};
+  motion::Snapshot motion_{};
   LightState  last_light_{};
   bool        last_light_valid_{false};
   int64_t     last_light_pub_ms_{0};

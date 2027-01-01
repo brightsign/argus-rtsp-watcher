@@ -49,6 +49,20 @@ struct KFDiag2D {
     P[5] += qvel;              // vy
   }
 
+  // Camera-motion compensation: the image moved by (dx,dy) and scaled by
+  // `scale` about (fcx,fcy). Velocity is the target's own motion and is kept;
+  // position uncertainty grows by pos_var_boost (variance, px^2).
+  void shift(float dx, float dy, float scale, float fcx, float fcy, float pos_var_boost) {
+    cx = fcx + scale * (cx - fcx) + dx;
+    cy = fcy + scale * (cy - fcy) + dy;
+    w = std::max(1.f, w * scale);
+    h = std::max(1.f, h * scale);
+    vx *= scale;
+    vy *= scale;
+    P[0] += pos_var_boost;
+    P[1] += pos_var_boost;
+  }
+
   // Measurement z = [cx,cy,w,h]
   void update(const BBox& meas) {
     const float z[4] = { meas.cx(), meas.cy(), std::max(1.f,meas.w()), std::max(1.f,meas.h()) };

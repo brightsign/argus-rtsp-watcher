@@ -23,6 +23,19 @@ bool AppConfig::validate(char* err, size_t err_sz) const noexcept {
     if (err&&err_sz) std::snprintf(err, err_sz, "frame_output_stride must be >= 1, got %d", frame_output_stride);
     return false;
   }
+  if (motion_input.enabled) {
+    const auto& m = motion_input;
+    const char* why = nullptr;
+    if (m.topic.empty()) why = "topic is empty";
+    else if (m.ack_topic.empty()) why = "ack_topic is empty";
+    else if (m.settle_ms < 0 || m.settle_ms > 2000) why = "settle_ms must be 0..2000";
+    else if (m.max_overrun_ms < 100 || m.max_overrun_ms > 10000) why = "max_overrun_ms must be 100..10000";
+    else if (!(m.max_shift_frac > 0.f && m.max_shift_frac <= 2.f)) why = "max_shift_frac must be in (0, 2]";
+    if (why) {
+      if (err&&err_sz) std::snprintf(err, err_sz, "motion_input invalid: %s", why);
+      return false;
+    }
+  }
   for (const auto& p : publishers) {
     if (!p.validate(tmp, sizeof(tmp))) {
       if (err&&err_sz) std::snprintf(err, err_sz, "publisher invalid: %s", tmp);
@@ -206,6 +219,18 @@ bool load_from_file(const std::string& path, AppConfig& out, bool /*strict*/, ch
         out.light.region_y1 = l["region"][3].get<float>();
         out.light.region_enabled = true;
       }
+    }
+
+    // Optional camera-motion feedback input; absent keys keep defaults.
+    if (j.contains("motion_input") && j["motion_input"].is_object()) {
+      const auto& m = j["motion_input"];
+      auto& mi = out.motion_input;
+      if (m.contains("enabled") && m["enabled"].is_boolean()) mi.enabled = m["enabled"].get<bool>();
+      if (m.contains("topic") && m["topic"].is_string()) mi.topic = m["topic"].get<std::string>();
+      if (m.contains("ack_topic") && m["ack_topic"].is_string()) mi.ack_topic = m["ack_topic"].get<std::string>();
+      if (m.contains("settle_ms") && m["settle_ms"].is_number()) mi.settle_ms = m["settle_ms"].get<int>();
+      if (m.contains("max_overrun_ms") && m["max_overrun_ms"].is_number()) mi.max_overrun_ms = m["max_overrun_ms"].get<int>();
+      if (m.contains("max_shift_frac") && m["max_shift_frac"].is_number()) mi.max_shift_frac = m["max_shift_frac"].get<float>();
     }
 
     // Parse explicit input source selection (new field)

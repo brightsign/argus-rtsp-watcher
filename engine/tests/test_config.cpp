@@ -625,3 +625,61 @@ TEST_F(ConfigTest, LightParsedWhenPresent) {
     EXPECT_FLOAT_EQ(cfg.light.ema_alpha, 0.1f);
     EXPECT_EQ(cfg.light.sample_stride, 8);
 }
+
+// ---- motion_input (camera-motion feedback from a PTZ controller) ----
+
+namespace {
+const char* kModel = R"("primary_model": {"name": "RetinaFace", "model_path": "model/RetinaFace.rknn"})";
+}
+
+TEST_F(ConfigTest, MotionInputDefaultsToDisabled) {
+    AppConfig cfg;
+    char err[256] = {0};
+    ASSERT_TRUE(config::load_from_file(write_config(std::string("{") + kModel + "}").string(), cfg, false, err, sizeof(err))) << err;
+    EXPECT_FALSE(cfg.motion_input.enabled);
+    EXPECT_EQ(150, cfg.motion_input.settle_ms);
+    EXPECT_EQ(2000, cfg.motion_input.max_overrun_ms);
+    EXPECT_FLOAT_EQ(1.0f, cfg.motion_input.max_shift_frac);
+    EXPECT_TRUE(cfg.validate(err, sizeof(err))) << err;
+}
+
+TEST_F(ConfigTest, MotionInputParsesEveryField) {
+    const std::string json = std::string("{") + kModel + R"(,
+        "motion_input": {"enabled": true, "topic": "bs/argus/ptz/motion",
+                         "ack_topic": "bs/argus/ptz/motion_ack", "settle_ms": 200,
+                         "max_overrun_ms": 3000, "max_shift_frac": 0.8}})";
+    AppConfig cfg;
+    char err[256] = {0};
+    ASSERT_TRUE(config::load_from_file(write_config(json).string(), cfg, false, err, sizeof(err))) << err;
+    EXPECT_TRUE(cfg.motion_input.enabled);
+    EXPECT_EQ("bs/argus/ptz/motion", cfg.motion_input.topic);
+    EXPECT_EQ("bs/argus/ptz/motion_ack", cfg.motion_input.ack_topic);
+    EXPECT_EQ(200, cfg.motion_input.settle_ms);
+    EXPECT_EQ(3000, cfg.motion_input.max_overrun_ms);
+    EXPECT_FLOAT_EQ(0.8f, cfg.motion_input.max_shift_frac);
+    EXPECT_TRUE(cfg.validate(err, sizeof(err))) << err;
+}
+
+TEST_F(ConfigTest, MotionInputValidation) {
+    struct Case { const char* block; bool ok; };
+    const Case cases[] = {
+        {R"({"enabled": true, "topic": "", "ack_topic": "a"})", false},
+        {R"({"enabled": true, "topic": "t", "ack_topic": ""})", false},
+        {R"({"enabled": true, "topic": "t", "ack_topic": "a", "settle_ms": -1})", false},
+        {R"({"enabled": true, "topic": "t", "ack_topic": "a", "settle_ms": 2001})", false},
+        {R"({"enabled": true, "topic": "t", "ack_topic": "a", "max_overrun_ms": 99})", false},
+        {R"({"enabled": true, "topic": "t", "ack_topic": "a", "max_overrun_ms": 10001})", false},
+        {R"({"enabled": true, "topic": "t", "ack_topic": "a", "max_shift_frac": 0})", false},
+        {R"({"enabled": true, "topic": "t", "ack_topic": "a", "max_shift_frac": 2.1})", false},
+        {R"({"enabled": true, "topic": "t", "ack_topic": "a"})", true},
+        {R"({"enabled": false, "topic": ""})", true},  // disabled: nothing checked
+    };
+    for (const auto& c : cases) {
+        AppConfig cfg;
+        char err[256] = {0};
+        const std::string json = std::string("{") + kModel + R"(, "motion_input": )" + c.block + "}";
+        ASSERT_TRUE(config::load_from_file(write_config(json).string(), cfg, false, err, sizeof(err))) << err;
+        EXPECT_EQ(c.ok, cfg.validate(err, sizeof(err))) << c.block << " -> " << err;
+        if (!c.ok) EXPECT_NE(std::string::npos, std::string(err).find("motion_input")) << err;
+    }
+}

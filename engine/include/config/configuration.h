@@ -67,6 +67,21 @@ struct AppConfig {
   // defaults live in exactly one C++ place; JSON "light" keys override them.
   LightCfg light;
 
+  // Camera-motion feedback from a PTZ controller (docs/DESIGN-motion-feedback.md).
+  // When enabled, the engine subscribes to `topic` for motion/v1 messages, holds
+  // its tracker while the camera moves, shifts tracks afterwards, and publishes
+  // motion_ack/v1 on `ack_topic`. max_shift_frac rejects shifts larger than that
+  // fraction of the frame width/height.
+  struct MotionInput {
+    bool enabled{false};
+    std::string topic{};
+    std::string ack_topic{};
+    int settle_ms{150};
+    int max_overrun_ms{2000};
+    float max_shift_frac{1.0f};
+  };
+  MotionInput motion_input;
+
   // Flip output frame horizontally (mirror)
   // Useful for front-facing webcams that deliver a mirrored image.
   bool flip_horizontal{false};

@@ -165,4 +165,10 @@ std::vector<TrackDesc> ByteTrackLite::update(const std::vector<Detection>& dets_
   return out;
 }
 
+int ByteTrackLite::apply_camera_motion(float dx, float dy, float scale, float fcx, float fcy) noexcept {
+  const float boost = 0.25f * (dx * dx + dy * dy) / 100.f;  // less sure after a big move
+  for (auto& t : tracks_) t.kf.shift(dx, dy, scale, fcx, fcy, boost);
+  return static_cast<int>(tracks_.size());
+}
+
 }  // namespace bytetrack

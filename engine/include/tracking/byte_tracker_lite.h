@@ -36,6 +36,11 @@ public:
 
   const std::vector<Trk>& tracks() const { return tracks_; }
 
+  // Shift every track for a known camera motion (see KFDiag2D::shift).
+  // The next update() predicts across the pause with each track's velocity.
+  // Returns the number of tracks shifted.
+  int apply_camera_motion(float dx, float dy, float scale, float fcx, float fcy) noexcept;
+
 private:
   ByteTrackLiteCfg cfg_;
   std::vector<Trk> tracks_;
